@@ -331,11 +331,6 @@ class SchulmanagerClient:
     async def _async_login_with_password(self) -> None:
         """Login with password, and with a two-factor code if one was given."""
         sess = async_get_clientsession(self.hass)
-        salt = await self._fetch_salt(self.username)
-        # ~0.5 s of CPU work (99999 PBKDF2 rounds); keep it off the event loop
-        hash_hex = await self.hass.async_add_executor_job(
-            self._pbkdf2_hash_hex, self.password, salt
-        )
 
         headers = common_headers() | {
             "Accept": "application/json, text/plain, */*",
@@ -344,7 +339,6 @@ class SchulmanagerClient:
         body = {
             "emailOrUsername": self.username,
             "password": self.password,
-            "hash": hash_hex,
             # Only a mobile app login returns a device; without a code this
             # would add a new device to the account on every login
             "mobileApp": self._two_factor_code is not None,
