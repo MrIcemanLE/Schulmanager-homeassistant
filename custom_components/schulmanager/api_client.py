@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import date, timedelta
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -38,7 +37,6 @@ from .types import GradesPayload, ScheduleChange, SchedulePayload
 from .utils import common_headers, ensure_authenticated, sanitize_for_log
 
 LOGIN_URL = "https://login.schulmanager-online.de/api/login"
-GET_SALT_URL = "https://login.schulmanager-online.de/api/get-salt"
 DEVICE_LOGIN_URL = "https://login.schulmanager-online.de/api/login-with-user-device"
 DELETE_DEVICE_URL = "https://login.schulmanager-online.de/api/delete-user-device"
 CALLS_URL = "https://login.schulmanager-online.de/api/calls"
@@ -221,51 +219,6 @@ class SchulmanagerClient:
     def get_multiple_accounts(self) -> list[dict[str, Any]] | None:
         """Return multiple accounts if available from login response."""
         return getattr(self, "_multiple_accounts", None)
-
-    async def _fetch_salt(self, email: str) -> str:
-        """Fetch salt for password hashing."""
-        sess = async_get_clientsession(self.hass)
-        headers = common_headers() | {
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/json;charset=UTF-8",
-        }
-        payload = {
-            "emailOrUsername": email,
-            "userId": self._user_id,
-            "institutionId": self._institution_id,
-        }
-
-        await self._dump(
-            "get_salt_request.json",
-            {
-                "url": GET_SALT_URL,
-                "headers": sanitize_for_log(headers),
-                "payload": payload,
-            },
-        )
-
-        async with sess.post(GET_SALT_URL, json=payload, headers=headers) as resp:
-            text = await resp.text()
-            try:
-                salt = str(json.loads(text))
-            except Exception:
-                await self._dump(
-                    "get_salt_response.json", {"status": resp.status, "raw": text[:500]}
-                )
-                raise RuntimeError(f"get_salt_failed:{resp.status}")
-
-        await self._dump(
-            "get_salt_response.json", {"status": 200, "salt_len": len(salt)}
-        )
-        return salt
-
-    @staticmethod
-    def _pbkdf2_hash_hex(password: str, salt_str: str) -> str:
-        """Hash password using PBKDF2."""
-        pw_bytes = password.encode("latin-1", errors="strict")
-        salt_bytes = salt_str.encode("utf-8")
-        dk = hashlib.pbkdf2_hmac("sha512", pw_bytes, salt_bytes, 99999, dklen=512)
-        return dk.hex()
 
     @property
     def user_device(self) -> dict[str, Any] | None:
