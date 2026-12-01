@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity
 from homeassistant.components.todo.const import TodoListEntityFeature
@@ -13,6 +13,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import SchulmanagerCoordinator
@@ -24,49 +25,85 @@ _LOGGER = get_logger(__name__)
 # Coordinator-based, no requests per entity
 PARALLEL_UPDATES = 0
 
-STORAGE_VERSION = 1
+# 2: one record per homework instead of a bare status string
+STORAGE_VERSION = 2
 # Before 0.14.1 statuses were stored per student, shared by all config entries
 LEGACY_STORAGE_KEY_PREFIX = f"{DOMAIN}_todo"
 
 
-def todo_status_store(
-    hass: HomeAssistant, entry_id: str
-) -> Store[dict[str, dict[str, str]]]:
+class HomeworkRecord(TypedDict, total=False):
+    """What Home Assistant remembers about one homework item."""
+
+    status: str
+    # ISO timestamp of checking it off; Schulmanager has no done state
+    completed: str
+    # Deleted in Home Assistant; hidden until Schulmanager no longer lists it
+    removed: bool
+
+
+type StoreData = dict[str, dict[str, HomeworkRecord]]
+
+
+def _records_from_statuses(statuses: dict[str, str]) -> dict[str, HomeworkRecord]:
+    """Convert stored statuses of older versions, dating completion to now."""
+    now = dt_util.now().isoformat()
+    records: dict[str, HomeworkRecord] = {}
+    for uid, status in statuses.items():
+        records[uid] = {"status": status}
+        if status == TodoItemStatus.COMPLETED:
+            records[uid]["completed"] = now
+    return records
+
+
+class _HomeworkStore(Store[StoreData]):
+    """Store that converts the status-only format of version 1."""
+
+    async def _async_migrate_func(
+        self,
+        old_major_version: int,
+        old_minor_version: int,
+        old_data: dict[str, dict[str, str]],
+    ) -> StoreData:
+        """Turn the statuses of each student into records."""
+        return {sid: _records_from_statuses(s) for sid, s in old_data.items()}
+
+
+def todo_status_store(hass: HomeAssistant, entry_id: str) -> Store[StoreData]:
     """Return the store of the checked-off homework of a config entry."""
-    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.todo_statuses")
+    return _HomeworkStore(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.todo_statuses")
 
 
 class TodoStatusStore:
-    """Statuses of checked-off homework per student: student_id -> uid -> status."""
+    """Homework records per student: student_id -> uid -> record."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize the store of a config entry."""
         self._hass = hass
         self._store = todo_status_store(hass, entry_id)
-        self.statuses: dict[str, dict[str, str]] = {}
+        self.records: StoreData = {}
 
     async def async_load(self, student_ids: list[str]) -> None:
-        """Load the statuses, taking over the per-student stores of older versions."""
+        """Load the records, taking over the per-student stores of older versions."""
         if (stored := await self._store.async_load()) is not None:
-            self.statuses = stored
+            self.records = stored
             return
         for sid in student_ids:
             legacy = Store[dict[str, Any]](
-                self._hass, STORAGE_VERSION, f"{LEGACY_STORAGE_KEY_PREFIX}_{sid}"
+                self._hass, 1, f"{LEGACY_STORAGE_KEY_PREFIX}_{sid}"
             )
             if (data := await legacy.async_load()) and data.get("statuses"):
-                self.statuses[sid] = dict(data["statuses"])
+                self.records[sid] = _records_from_statuses(data["statuses"])
             await legacy.async_remove()
-        if self.statuses:
-            await self._store.async_save(self.statuses)
+        if self.records:
+            await self._store.async_save(self.records)
 
-    def student(self, student_id: str) -> dict[str, str]:
-        """Return the statuses of a student, to read and change."""
-        return self.statuses.setdefault(student_id, {})
+    def student(self, student_id: str) -> dict[str, HomeworkRecord]:
+        """Return the records of a student, to read and change."""
+        return self.records.setdefault(student_id, {})
 
     async def async_save(self) -> None:
-        """Persist the statuses."""
-        await self._store.async_save(self.statuses)
+        """Persist the records."""
+        await self._store.async_save(self.records)
 
 
 def _make_uid(student_id: str, item: dict, occurrence: int = 0) -> str:
@@ -142,7 +179,9 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
     """Todo list entity for student homework."""
 
     _attr_has_entity_name = True
-    _attr_supported_features = TodoListEntityFeature.UPDATE_TODO_ITEM
+    _attr_supported_features = (
+        TodoListEntityFeature.UPDATE_TODO_ITEM | TodoListEntityFeature.DELETE_TODO_ITEM
+    )
 
     def __init__(
         self,
@@ -167,8 +206,7 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
         self._attr_icon = "mdi:clipboard-check-multiple-outline"
         self._attr_todo_items: list[TodoItem] | None = None
         self._status_store = status_store
-        # uid -> TodoItemStatus string value; persisted across restarts
-        self._persisted_statuses = status_store.student(student_id)
+        self._records = status_store.student(student_id)
 
         _LOGGER.info(
             "Created HomeworkTodoList for %s (unique_id: %s)",
@@ -221,12 +259,8 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
             len(student_homework),
         )
 
-        # Build map of current in-memory items for status lookup
-        existing_items: dict[str, TodoItem] = {}
-        if self._attr_todo_items:
-            existing_items = {
-                item.uid: item for item in self._attr_todo_items if item.uid
-            }
+        # Every uid Schulmanager lists, including the ones deleted in HA
+        listed: set[str] = set()
 
         if not student_homework:
             self._attr_todo_items = []
@@ -263,24 +297,21 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
 
                 title = title[:255]
 
-                # Status priority:
-                # 1. Current in-memory item (reflects any unsaved changes in this session)
-                # 2. Persisted status from storage (survives restarts and updates)
-                # 3. Default: NEEDS_ACTION
-                if existing_item := existing_items.get(uid):
-                    status = existing_item.status
-                elif persisted := self._persisted_statuses.get(uid):
-                    status = TodoItemStatus(persisted)
-                    _LOGGER.debug(
-                        "Restored persisted status for TodoItem: %s (uid: %s, status: %s)",
-                        title[:50],
-                        uid[:8],
-                        status,
-                    )
-                else:
-                    status = TodoItemStatus.NEEDS_ACTION
-
-                todo_items.append(TodoItem(summary=title, uid=uid, status=status))
+                listed.add(uid)
+                record = self._records.get(uid, {})
+                if record.get("removed"):
+                    continue
+                status = TodoItemStatus(
+                    record.get("status", TodoItemStatus.NEEDS_ACTION)
+                )
+                completed = (
+                    dt_util.parse_datetime(record["completed"])
+                    if status == TodoItemStatus.COMPLETED and "completed" in record
+                    else None
+                )
+                todo_items.append(
+                    TodoItem(summary=title, uid=uid, status=status, completed=completed)
+                )
 
             duplicate_uid_groups = sum(
                 1 for count in duplicate_counters.values() if count > 1
@@ -294,12 +325,11 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
 
             self._attr_todo_items = todo_items
 
-        # Forget statuses of homework Schulmanager no longer lists
-        current = {item.uid for item in self._attr_todo_items}
-        if stale := [uid for uid in self._persisted_statuses if uid not in current]:
+        # Forget records of homework Schulmanager no longer lists
+        if stale := [uid for uid in self._records if uid not in listed]:
             for uid in stale:
-                del self._persisted_statuses[uid]
-            self.hass.async_create_task(self._async_save_statuses())
+                del self._records[uid]
+            self.hass.async_create_task(self._async_save_records())
 
         _LOGGER.debug(
             "Updated %d todo items for student %s",
@@ -315,57 +345,53 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
         )
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
-        """Update an existing todo item (status changes only)."""
-        if not item.uid or not self._attr_todo_items:
+        """Check off or reopen a homework item; nothing else can be changed."""
+        items = self._attr_todo_items or []
+        for i, existing in enumerate(items):
+            if existing.uid != item.uid or item.uid is None:
+                continue
+            status = item.status or existing.status
+            if status == TodoItemStatus.COMPLETED:
+                # Keep the original time when only something else was edited
+                completed = existing.completed or dt_util.now()
+                self._records[item.uid] = {
+                    "status": TodoItemStatus.COMPLETED,
+                    "completed": completed.isoformat(),
+                }
+            else:
+                completed = None
+                self._records.pop(item.uid, None)
+            items[i] = TodoItem(
+                summary=existing.summary,
+                uid=existing.uid,
+                status=status,
+                completed=completed,
+            )
+            await self._async_save_records()
+            self.async_write_ha_state()
             return
-
-        for i, existing_item in enumerate(self._attr_todo_items):
-            if existing_item.uid == item.uid:
-                new_status = item.status or existing_item.status
-                updated_item = TodoItem(
-                    summary=existing_item.summary,
-                    uid=existing_item.uid,
-                    status=new_status,
-                    due=existing_item.due,
-                    description=existing_item.description,
-                )
-                self._attr_todo_items[i] = updated_item
-
-                # Persist the status change
-                # Use str() to handle both StrEnum and plain str from HA
-                status_str = str(new_status)
-                if status_str == TodoItemStatus.NEEDS_ACTION:
-                    # Remove from storage when reset to default (keeps storage clean)
-                    self._persisted_statuses.pop(item.uid, None)
-                else:
-                    self._persisted_statuses[item.uid] = status_str
-
-                await self._async_save_statuses()
-
-                _LOGGER.debug(
-                    "Updated TodoItem status: %s (uid: %s, status: %s)",
-                    (existing_item.summary or "")[:50],
-                    (item.uid or "unknown")[:8],
-                    new_status,
-                )
-                self.async_write_ha_state()
-                return
 
         _LOGGER.warning(
             "TodoItem with uid %s not found for update",
             (item.uid or "unknown")[:8],
         )
 
-    async def async_delete_todo_items(self, _uids: list[str]) -> None:
-        """Delete todo items."""
-        raise NotImplementedError("Cannot delete homework items from Schulmanager")
+    async def async_delete_todo_items(self, uids: list[str]) -> None:
+        """Hide homework items; Schulmanager itself keeps listing them."""
+        for uid in uids:
+            self._records[uid] = {"removed": True}
+        self._attr_todo_items = [
+            item for item in self._attr_todo_items or [] if item.uid not in uids
+        ]
+        await self._async_save_records()
+        self.async_write_ha_state()
 
-    async def _async_save_statuses(self) -> None:
-        """Persist current todo statuses to HA storage."""
+    async def _async_save_records(self) -> None:
+        """Persist the homework records to HA storage."""
         await self._status_store.async_save()
         _LOGGER.debug(
-            "Saved %d todo statuses for student %s",
-            len(self._persisted_statuses),
+            "Saved %d homework records for student %s",
+            len(self._records),
             self.student_id,
         )
 

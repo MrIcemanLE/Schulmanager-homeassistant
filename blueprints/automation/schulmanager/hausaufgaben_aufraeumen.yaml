@@ -1,0 +1,83 @@
+blueprint:
+  name: Schulmanager – erledigte Hausaufgaben aufräumen
+  description: >-
+    Entfernt jeden Tag Hausaufgaben aus den Schulmanager-ToDo-Listen, die seit
+    einer bestimmten Anzahl Tage abgehakt sind. Die Hausaufgaben bleiben in
+    Schulmanager erhalten, Home Assistant blendet sie nur aus. Hausaufgaben, die
+    vor Version 0.15.0 abgehakt wurden, gelten als am Tag des Updates erledigt.
+  domain: automation
+  source_url: https://github.com/MrIcemanLE/Schulmanager-homeassistant/blob/main/blueprints/automation/schulmanager/hausaufgaben_aufraeumen.yaml
+  homeassistant:
+    min_version: 2025.12.0
+  input:
+    todo_lists:
+      name: Hausaufgabenlisten
+      description: Die Hausaufgabenlisten der Kinder, die aufgeräumt werden sollen.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: schulmanager
+              domain: todo
+    days:
+      name: Erledigt seit mindestens
+      description: Nach so vielen Tagen werden abgehakte Hausaufgaben entfernt.
+      default: 14
+      selector:
+        number:
+          min: 0
+          max: 365
+          step: 1
+          mode: box
+          unit_of_measurement: Tage
+    time:
+      name: Uhrzeit
+      description: Wann täglich aufgeräumt wird.
+      default: "03:00:00"
+      selector:
+        time: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input time
+
+variables:
+  todo_lists: !input todo_lists
+  days: !input days
+
+actions:
+  - repeat:
+      for_each: "{{ todo_lists }}"
+      sequence:
+        # An unavailable list would make todo.get_items fail the whole run
+        - if:
+            - condition: template
+              value_template: "{{ states(repeat.item) not in ['unavailable', 'unknown'] }}"
+          then:
+            - action: todo.get_items
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                status: completed
+              response_variable: result
+            - variables:
+                old_uids: >-
+                  {% set cutoff = now() - timedelta(days=days | int) %}
+                  {% set ns = namespace(uids=[]) %}
+                  {% for item in result[repeat.item]['items'] %}
+                    {% if item.completed is defined and as_datetime(item.completed) <= cutoff %}
+                      {% set ns.uids = ns.uids + [item.uid] %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ ns.uids }}
+            - if:
+                - condition: template
+                  value_template: "{{ old_uids | count > 0 }}"
+              then:
+                - action: todo.remove_item
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    item: "{{ old_uids }}"

@@ -22,7 +22,7 @@ Bringt Stundenplan, Arbeiten, Hausaufgaben und Noten aus Schulmanager Online dir
 3. In HACS nach „Schulmanager Online“ suchen und herunterladen
 4. Home Assistant neu starten
 
-Voraussetzung: Home Assistant 2024.11 oder neuer.
+Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0b1; Version 0.14.x läuft ab Home Assistant 2024.11).
 
 ### Manuelle Installation
 1. Dateien aus `custom_components/schulmanager` nach `<config>/custom_components/schulmanager/` kopieren
@@ -108,6 +108,23 @@ Die Entity-IDs lauten z. B. `sensor.schule_schulmanager_online_ungelesene_eltern
 
 ### To-Do Listen
 - `todo.<schüler>_hausaufgaben` – Hausaufgaben mit Status-Verwaltung
+
+Schulmanager selbst kennt kein „erledigt“. Häkchen und Löschen gelten nur in Home Assistant (Erledigt-Zeitpunkt und Löschen ab Beta 0.15.0b1):
+
+- **Abhaken** merkt sich den Zeitpunkt. Home Assistant zeigt ihn beim Öffnen der Hausaufgabe als „Erledigt …“ an, die Aktion `todo.get_items` liefert ihn als `completed`. Wird das Häkchen wieder entfernt, fällt der Zeitpunkt weg.
+- **Löschen** blendet die Hausaufgabe dauerhaft aus, auch wenn Schulmanager sie weiter liefert. Das geht einzeln über **Eintrag löschen** oder für alle abgehakten auf einmal über das Menü im Abschnitt „Erledigt“ → **Erledigte Einträge entfernen**. Zurückholen lässt sich eine gelöschte Hausaufgabe nicht.
+
+#### Erledigte Hausaufgaben automatisch aufräumen (Beta ab 0.15.0b1)
+
+Damit die erledigten Hausaufgaben nicht überquellen, gibt es einen Blueprint, der jeden Tag alle Hausaufgaben entfernt, die seit einer bestimmten Zahl von Tagen abgehakt sind (Standard: 14 Tage, um 3 Uhr nachts).
+
+[![Blueprint importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMrIcemanLE%2FSchulmanager-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fschulmanager%2Fhausaufgaben_aufraeumen.yaml)
+
+1. Auf den Button klicken und den Blueprint importieren. Ohne den Button: **Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren** und diese Adresse eingeben: `https://github.com/MrIcemanLE/Schulmanager-homeassistant/blob/main/blueprints/automation/schulmanager/hausaufgaben_aufraeumen.yaml`
+2. Beim Blueprint **Schulmanager – erledigte Hausaufgaben aufräumen** auf **Automatisierung erstellen** klicken.
+3. Die Hausaufgabenlisten der Kinder auswählen, bei Bedarf Tage und Uhrzeit anpassen, speichern.
+
+Hausaufgaben, die vor Version 0.15.0 abgehakt wurden, gelten als am Tag des Updates erledigt und werden also frühestens nach Ablauf der Frist entfernt.
 
 ### Button
 - `button.schulmanager_online_jetzt_aktualisieren` – Manuelle Aktualisierung (am Gerät „Schulmanager Online“)

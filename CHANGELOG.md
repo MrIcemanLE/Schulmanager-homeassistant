@@ -1,5 +1,20 @@
 # Schulmanager Integration – Changelog
 
+## 0.15.0b1 (2026-12-01) – Beta
+
+> ⚠️ **Kein Zurück auf 0.14.x:** Diese Version stellt die gespeicherten Häkchen der Hausaufgabenlisten auf ein neues Format um, das ältere Versionen nicht lesen können. Wer danach wieder eine 0.14.x installiert, hat keine Hausaufgabenlisten mehr, bis die Datei `.storage/schulmanager.<ID>.todo_statuses` gelöscht ist (dabei gehen die Häkchen verloren). Vor dem Update am besten ein Backup machen. Außerdem braucht die Integration jetzt **Home Assistant 2025.12** oder neuer.
+
+**Kurz gesagt:** Abgehakte Hausaufgaben lassen sich jetzt löschen, und Home Assistant merkt sich, wann eine Hausaufgabe abgehakt wurde. Ein neuer Blueprint räumt damit erledigte Hausaufgaben nach einer einstellbaren Zahl von Tagen automatisch auf.
+
+### ✨ Neu
+
+- **Erledigte Hausaufgaben aufräumen (Danke an @firebirder78-a11y, Issue #24):**
+  - **Erledigt-Zeitpunkt:** Beim Abhaken merkt sich Home Assistant den Zeitpunkt und zeigt ihn beim Öffnen der Hausaufgabe als „Erledigt …“ an. Wird das Häkchen wieder entfernt, fällt der Zeitpunkt weg. Hausaufgaben, die schon vor dem Update abgehakt waren, gelten als am Tag des Updates erledigt.
+  - **Löschen:** Hausaufgaben lassen sich jetzt über **Eintrag löschen** oder im Abschnitt „Erledigt“ über **Erledigte Einträge entfernen** löschen. Sie bleiben in Schulmanager erhalten und werden in Home Assistant dauerhaft ausgeblendet.
+  - **Blueprint „Schulmanager – erledigte Hausaufgaben aufräumen“:** entfernt jeden Tag Hausaufgaben, die seit einer einstellbaren Zahl von Tagen abgehakt sind (Standard: 14 Tage). Import per Button, Anleitung in der README.
+
+---
+
 ## 0.14.1 (2026-12-01)
 
 **Kurz gesagt:** Die Anmeldung funktioniert wieder. Schulmanager hat Ende November die Anmeldung umgestellt, seitdem scheiterte sie mit „get_salt_failed:404“. Außerdem enthält die Version die verlässlichere Fehlerbehandlung aus der Testversion 0.14.1b1: Antwortet Schulmanager einmal nicht, zeigen die Entitäten „Nicht verfügbar“ statt eines leeren Stundenplans, und ein geändertes Passwort meldet Home Assistant zuverlässig als erneute Anmeldung.
