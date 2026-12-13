@@ -22,7 +22,7 @@ Bringt Stundenplan, Arbeiten, Hausaufgaben und Noten aus Schulmanager Online dir
 3. In HACS nach „Schulmanager Online“ suchen und herunterladen
 4. Home Assistant neu starten
 
-Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0b1; Version 0.14.x läuft ab Home Assistant 2024.11).
+Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0; Version 0.14.x läuft ab Home Assistant 2024.11).
 
 ### Manuelle Installation
 1. Dateien aus `custom_components/schulmanager` nach `<config>/custom_components/schulmanager/` kopieren
@@ -84,7 +84,7 @@ Die Integration legt pro Schüler ein Gerät an, dazu das Gerät „Schulmanager
 - `calendar.<schüler>_klassenbuch` – Klassenbucheinträge als ganztägige Termine (nur wenn aktiviert)
 
 ### Sensoren
-- `sensor.<schüler>_aktuelle_stunde` – Aktuelle Unterrichtsstunde (Echtzeit, Minutenaktualisierung)
+- `sensor.<schüler>_aktuelle_stunde` – Aktuelle Unterrichtsstunde (Echtzeit, Minutenaktualisierung). Entfallene Stunden werden übersprungen. Attribute: `current_subject`, `current_subject_full`, `current_subject_label`, `current_teacher`, `current_room`, `lesson_end`, `next_subject`, `next_lesson_start`
 - `sensor.<schüler>_stundenplan_heute` – Stundenplan heute (Attribute `html`, `plain` und `raw`)
 - `sensor.<schüler>_stundenplan_morgen` – Stundenplan morgen
 - `sensor.<schüler>_stundenplan_anderungen` – Änderungen für heute/morgen
@@ -109,12 +109,12 @@ Die Entity-IDs lauten z. B. `sensor.schule_schulmanager_online_ungelesene_eltern
 ### To-Do Listen
 - `todo.<schüler>_hausaufgaben` – Hausaufgaben mit Status-Verwaltung
 
-Schulmanager selbst kennt kein „erledigt“. Häkchen und Löschen gelten nur in Home Assistant (Erledigt-Zeitpunkt und Löschen ab Beta 0.15.0b1):
+Schulmanager selbst kennt kein „erledigt“. Häkchen und Löschen gelten nur in Home Assistant (Erledigt-Zeitpunkt und Löschen ab 0.15.0):
 
 - **Abhaken** merkt sich den Zeitpunkt. Home Assistant zeigt ihn beim Öffnen der Hausaufgabe als „Erledigt …“ an, die Aktion `todo.get_items` liefert ihn als `completed`. Wird das Häkchen wieder entfernt, fällt der Zeitpunkt weg.
 - **Löschen** blendet die Hausaufgabe dauerhaft aus, auch wenn Schulmanager sie weiter liefert. Das geht einzeln über **Eintrag löschen** oder für alle abgehakten auf einmal über das Menü im Abschnitt „Erledigt“ → **Erledigte Einträge entfernen**. Zurückholen lässt sich eine gelöschte Hausaufgabe nicht.
 
-#### Erledigte Hausaufgaben automatisch aufräumen (Beta ab 0.15.0b1)
+#### Erledigte Hausaufgaben automatisch aufräumen
 
 Damit die erledigten Hausaufgaben nicht überquellen, gibt es einen Blueprint, der jeden Tag alle Hausaufgaben entfernt, die seit einer bestimmten Zahl von Tagen abgehakt sind (Standard: 14 Tage, um 3 Uhr nachts).
 

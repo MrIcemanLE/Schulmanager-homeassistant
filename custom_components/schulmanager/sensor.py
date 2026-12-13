@@ -1489,7 +1489,10 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
         if integ is None:
             return []
         sched = cast(dict[str, Any], integ.get("schedule", {}).get(self.student_id, {}))
-        return cast(list[dict[str, Any]], sched.get("today", []) or [])
+        # "today" is fixed at fetch time and stays yesterday's plan after midnight
+        # until the next refresh; the week map is keyed by date.
+        week = cast(dict[str, list[dict[str, Any]]], sched.get("week") or {})
+        return week.get(dt_util.now().date().isoformat()) or []
 
     @staticmethod
     def _parse_time(time_str: str | None) -> time | None:
@@ -1504,9 +1507,11 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
     def _timed_lessons(
         self, lessons: list[dict[str, Any]]
     ) -> list[tuple[time, time, dict[str, Any]]]:
-        """Return lessons that have valid from/until times, sorted by start time."""
+        """Return lessons that take place and have valid from/until times, sorted by start."""
         result: list[tuple[time, time, dict[str, Any]]] = []
         for lesson in lessons:
+            if lesson.get("type") == "cancelledLesson":
+                continue
             ch = lesson.get("classHour") or {}
             from_t = self._parse_time(ch.get("from"))
             until_t = self._parse_time(ch.get("until"))
@@ -1550,7 +1555,7 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
             return "Wochenende"
 
         lessons = self._get_today_lessons()
-        if not lessons:
+        if all(lesson.get("type") == "cancelledLesson" for lesson in lessons):
             return "Schulfrei"
 
         timed = self._timed_lessons(lessons)
@@ -1639,6 +1644,8 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
                 attrs["next_subject"] = subject or None
                 attrs["next_lesson_start"] = from_t.strftime("%H:%M")
                 break
+
+        return attrs
 
 
 # ---------------------------------------------------------------------------

@@ -652,10 +652,10 @@ class ScheduleCalendar(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
         """Generate summary and description with emoji highlighting (optional)."""
         lesson_type = lesson.get("type", "regularLesson")
         actual = lesson.get("actualLesson", {}) or {}
-        # We no longer need original subject for title
-        # 'originalLessons' can exist but is not required for summary
-        if lesson_type == "cancelledLesson" and lesson.get("originalLessons"):
-            _ = lesson.get("originalLessons") or []
+        # A cancelled lesson has no actualLesson; show what was scheduled instead.
+        if not actual and lesson_type == "cancelledLesson":
+            originals = [lesson.get("originalLesson"), *(lesson.get("originalLessons") or [])]
+            actual = next((o for o in originals if isinstance(o, dict) and o), {})
 
         # Subjects
         new_sub = (actual.get("subject", {}) or {}).get("abbreviation") or (actual.get("subject", {}) or {}).get("name") or ""

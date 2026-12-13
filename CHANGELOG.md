@@ -1,5 +1,27 @@
 # Schulmanager Integration – Changelog
 
+## 0.15.0 (2026-12-13)
+
+> ⚠️ **Kein Zurück auf 0.14.x:** Diese Version stellt die gespeicherten Häkchen der Hausaufgabenlisten auf ein neues Format um, das ältere Versionen nicht lesen können. Wer danach wieder eine 0.14.x installiert, hat keine Hausaufgabenlisten mehr, bis die Datei `.storage/schulmanager.<ID>.todo_statuses` gelöscht ist (dabei gehen die Häkchen verloren). Vor dem Update am besten ein Backup machen. Außerdem braucht die Integration jetzt **Home Assistant 2025.12** oder neuer.
+
+**Kurz gesagt:** Abgehakte Hausaufgaben lassen sich jetzt löschen, und ein Blueprint räumt erledigte Hausaufgaben nach einer einstellbaren Zahl von Tagen automatisch auf. Außerdem zeigt der Sensor „Aktuelle Stunde“ entfallene Stunden nicht mehr als Unterricht an.
+
+### ✨ Neu
+
+- **Erledigte Hausaufgaben aufräumen (Danke an @firebirder78-a11y fürs Vorschlagen und Testen, Issue #24):**
+  - **Erledigt-Zeitpunkt:** Beim Abhaken merkt sich Home Assistant den Zeitpunkt und zeigt ihn beim Öffnen der Hausaufgabe als „Erledigt …“ an. Wird das Häkchen wieder entfernt, fällt der Zeitpunkt weg. Hausaufgaben, die schon vor dem Update abgehakt waren, gelten als am Tag des Updates erledigt.
+  - **Löschen:** Hausaufgaben lassen sich jetzt über **Eintrag löschen** oder im Abschnitt „Erledigt“ über **Erledigte Einträge entfernen** löschen. Sie bleiben in Schulmanager erhalten und werden in Home Assistant dauerhaft ausgeblendet.
+  - **Blueprint „Schulmanager – erledigte Hausaufgaben aufräumen“:** entfernt jeden Tag Hausaufgaben, die seit einer einstellbaren Zahl von Tagen abgehakt sind (Standard: 14 Tage). Import per Button, Anleitung in der README.
+
+### 🐛 Bugfixes
+
+- **Aktuelle Stunde zeigte Ausfall als Unterricht (Danke an @GitMensch, Issue #28):** Entfallene Stunden zählten als Unterricht. Fielen etwa die ersten Stunden aus, zeigte der Sensor „Unterricht“ statt „Unterricht ab 11:05 Uhr“. Fallen alle Stunden eines Tages aus, zeigt er jetzt „Schulfrei“.
+- **Aktuelle Stunde nach Mitternacht:** Bis zum nächsten Abruf galt noch der Stundenplan vom Vortag. Der Sensor richtet sich jetzt sofort nach dem neuen Tag.
+- **Attribute der aktuellen Stunde:** `current_subject`, `current_subject_label`, `next_subject`, `next_lesson_start` und die übrigen Attribute des Sensors „Aktuelle Stunde“ fehlten bisher immer.
+- **Ausfälle im Stundenplan-Kalender** hießen immer „❌ Unterricht“. Jetzt stehen dort Fach und Raum der entfallenen Stunde, die Beschreibung nennt die Lehrkraft.
+
+---
+
 ## 0.15.0b1 (2026-12-01) – Beta
 
 > ⚠️ **Kein Zurück auf 0.14.x:** Diese Version stellt die gespeicherten Häkchen der Hausaufgabenlisten auf ein neues Format um, das ältere Versionen nicht lesen können. Wer danach wieder eine 0.14.x installiert, hat keine Hausaufgabenlisten mehr, bis die Datei `.storage/schulmanager.<ID>.todo_statuses` gelöscht ist (dabei gehen die Häkchen verloren). Vor dem Update am besten ein Backup machen. Außerdem braucht die Integration jetzt **Home Assistant 2025.12** oder neuer.
