@@ -1,5 +1,14 @@
 # Schulmanager Integration – Changelog
 
+## 0.15.1 (2026-12-14)
+
+### 🐛 Bugfixes
+
+- **Stundenplan heute/morgen nach Mitternacht (Folge aus Issue #28, danke an @GitMensch):** „Stundenplan heute“, „Stundenplan morgen“ und „Stundenplanänderungen“ zeigten nach Mitternacht bis zum nächsten Abruf (bis zu einer Stunde) noch den Vortag. Sie wechseln jetzt genau um Mitternacht auf den neuen Tag.
+- **Tage bis nächste Arbeit** zählt jetzt ebenfalls um Mitternacht herunter und nicht erst beim nächsten Abruf.
+
+---
+
 ## 0.15.0 (2026-12-13)
 
 > ⚠️ **Kein Zurück auf 0.14.x:** Diese Version stellt die gespeicherten Häkchen der Hausaufgabenlisten auf ein neues Format um, das ältere Versionen nicht lesen können. Wer danach wieder eine 0.14.x installiert, hat keine Hausaufgabenlisten mehr, bis die Datei `.storage/schulmanager.<ID>.todo_statuses` gelöscht ist (dabei gehen die Häkchen verloren). Vor dem Update am besten ein Backup machen. Außerdem braucht die Integration jetzt **Home Assistant 2025.12** oder neuer.

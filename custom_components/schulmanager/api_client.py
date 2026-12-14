@@ -33,7 +33,7 @@ from .privacy import (
     register_user_id,
     safe_filename,
 )
-from .types import GradesPayload, ScheduleChange, SchedulePayload
+from .types import GradesPayload, ScheduleChange, ScheduleDayView, SchedulePayload
 from .utils import common_headers, ensure_authenticated, sanitize_for_log
 
 LOGIN_URL = "https://login.schulmanager-online.de/api/login"
@@ -1002,14 +1002,7 @@ class SchulmanagerClient:
         self, response_data: dict[str, Any], reference_date: date
     ) -> SchedulePayload:
         """Parse batch response from optimized get-actual-lessons call."""
-        today_iso = reference_date.isoformat()
-        tomorrow_iso = (reference_date + timedelta(days=1)).isoformat()
-
-        tlist: list[dict[str, Any]] = []
-        nlist: list[dict[str, Any]] = []
         week_map: dict[str, list[dict[str, Any]]] = {}
-        changes_today: list[ScheduleChange] = []
-        changes_tomorrow: list[ScheduleChange] = []
 
         # Process results from batch response
         results = response_data.get("results", [])
@@ -1075,35 +1068,9 @@ class SchulmanagerClient:
                         if lesson_date:
                             week_map.setdefault(lesson_date, []).append(lesson)
 
-                        if lesson_date == today_iso:
-                            tlist.append(lesson)
-                            # Check for changes and add to structured changes
-                            change = self._detect_lesson_change(lesson)
-                            if change:
-                                changes_today.append(change)
-                        elif lesson_date == tomorrow_iso:
-                            nlist.append(lesson)
-                            # Check for changes and add to structured changes
-                            change = self._detect_lesson_change(lesson)
-                            if change:
-                                changes_tomorrow.append(change)
-
-        def _hour_key(change: ScheduleChange) -> int:
-            hour = str(change.get("hour", "")).strip()
-            return int(hour) if hour.isdigit() else 999
-
-        changes_today.sort(key=_hour_key)
-        changes_tomorrow.sort(key=_hour_key)
-
         return {
-            "today": tlist,
-            "tomorrow": nlist,
+            **self.schedule_day_view(week_map, reference_date),
             "week": week_map,
-            "changes": {
-                "today": changes_today,
-                "tomorrow": changes_tomorrow,
-                "summary": self._generate_changes_summary(changes_today, changes_tomorrow)
-            },
             "class_hours": list(class_hours_map.values()),
         }
 
@@ -1171,7 +1138,46 @@ class SchulmanagerClient:
             }
         }
 
-    def _detect_lesson_change(self, lesson: dict[str, Any]) -> ScheduleChange | None:
+    @staticmethod
+    def schedule_day_view(
+        week: dict[str, list[dict[str, Any]]], reference_date: date
+    ) -> ScheduleDayView:
+        """Return lessons and changes of reference_date and the day after.
+
+        Derived on read so the view moves to the new day at midnight, not only
+        with the next fetch.
+        """
+        today = week.get(reference_date.isoformat()) or []
+        tomorrow = week.get((reference_date + timedelta(days=1)).isoformat()) or []
+
+        def _hour_key(change: ScheduleChange) -> int:
+            hour = str(change.get("hour", "")).strip()
+            return int(hour) if hour.isdigit() else 999
+
+        def _changes(lessons: list[dict[str, Any]]) -> list[ScheduleChange]:
+            found = [
+                change
+                for lesson in lessons
+                if (change := SchulmanagerClient._detect_lesson_change(lesson))
+            ]
+            return sorted(found, key=_hour_key)
+
+        changes_today = _changes(today)
+        changes_tomorrow = _changes(tomorrow)
+        return {
+            "today": today,
+            "tomorrow": tomorrow,
+            "changes": {
+                "today": changes_today,
+                "tomorrow": changes_tomorrow,
+                "summary": SchulmanagerClient._generate_changes_summary(
+                    changes_today, changes_tomorrow
+                ),
+            },
+        }
+
+    @staticmethod
+    def _detect_lesson_change(lesson: dict[str, Any]) -> ScheduleChange | None:
         """Detect if a lesson represents a schedule change and structure it for LLM processing."""
         lesson_type = lesson.get("type", "")
         actual_lesson = lesson.get("actualLesson") or {}
@@ -1233,7 +1239,8 @@ class SchulmanagerClient:
 
         return change_info
 
-    def _generate_changes_summary(self, today_changes: list, tomorrow_changes: list) -> str:
+    @staticmethod
+    def _generate_changes_summary(today_changes: list, tomorrow_changes: list) -> str:
         """Generate a structured summary of changes for LLM processing in German."""
         if not today_changes and not tomorrow_changes:
             return "Keine Stundenplanänderungen für heute und morgen"

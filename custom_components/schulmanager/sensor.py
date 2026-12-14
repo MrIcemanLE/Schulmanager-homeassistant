@@ -14,22 +14,26 @@ from typing import Any, cast
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_time_change,
+    async_track_time_interval,
+)
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import grading
+from .api_client import SchulmanagerClient
 from .classbook import flatten_entries
 from .const import DOMAIN, OPT_SCHEDULE_HIGHLIGHT, VERSION
 from .coordinator import SchulmanagerCoordinator
 from .lesson_info import extract_original_info, extract_primary_info, normalize_hour
 from .privacy import get_logger
-from .types import IntegrationData
+from .types import IntegrationData, ScheduleDayView
 from .util import normalize_student_slug
 
 _LOGGER = get_logger(__name__)
@@ -153,6 +157,32 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
+def _student_day_view(
+    coordinator: SchulmanagerCoordinator, student_id: str
+) -> ScheduleDayView | None:
+    """Return the student's lessons and changes for the current date."""
+    integ = cast(IntegrationData | None, coordinator.data)
+    if integ is None:
+        return None
+    sched = integ.get("schedule", {}).get(student_id)
+    if not sched:
+        return None
+    return SchulmanagerClient.schedule_day_view(
+        sched.get("week") or {}, dt_util.now().date()
+    )
+
+
+def _track_midnight(entity: SensorEntity) -> CALLBACK_TYPE:
+    """Rewrite the entity state when the date changes, not only on the next fetch."""
+    return async_track_time_change(
+        entity.hass,
+        callback(lambda _: entity.async_write_ha_state()),
+        hour=0,
+        minute=0,
+        second=0,
+    )
+
+
 class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     """Sensor entity for student schedule."""
 
@@ -203,16 +233,16 @@ class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
         """Return if entity is available."""
         return super().available and self.coordinator.has_student_data("schedule", self.student_id)
 
+    async def async_added_to_hass(self) -> None:
+        """Move to the new day at midnight."""
+        await super().async_added_to_hass()
+        self.async_on_remove(_track_midnight(self))
+
     @property
     def native_value(self) -> StateType:
         """Return the state of the sensor."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        items: list[dict[str, Any]] = []
-        if integ is not None:
-            sched = cast(
-                dict[str, Any], integ.get("schedule", {}).get(self.student_id, {})
-            )
-            items = cast(list[dict[str, Any]], sched.get(self.day, []) or [])
+        view = _student_day_view(self.coordinator, self.student_id)
+        items: list[dict[str, Any]] = cast(dict[str, Any], view)[self.day] if view else []
 
         # Check if today/tomorrow is a weekend
         if self._is_weekend_day():
@@ -235,13 +265,8 @@ class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        items: list[dict[str, Any]] = []
-        if integ is not None:
-            sched = cast(
-                dict[str, Any], integ.get("schedule", {}).get(self.student_id, {})
-            )
-            items = cast(list[dict[str, Any]], sched.get(self.day, []) or [])
+        view = _student_day_view(self.coordinator, self.student_id)
+        items: list[dict[str, Any]] = cast(dict[str, Any], view)[self.day] if view else []
 
         def _resolve_hour_str(lesson: dict[str, Any]) -> str:
             class_hour = lesson.get("classHour", {})
@@ -654,16 +679,19 @@ class ScheduleChangesSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEn
         """Return if entity is available."""
         return super().available and self.coordinator.has_student_data("schedule", self.student_id)
 
+    async def async_added_to_hass(self) -> None:
+        """Move to the new day at midnight."""
+        await super().async_added_to_hass()
+        self.async_on_remove(_track_midnight(self))
+
+    def _changes(self) -> dict[str, Any]:
+        view = _student_day_view(self.coordinator, self.student_id)
+        return cast(dict[str, Any], view["changes"]) if view else {}
+
     @property
     def native_value(self) -> StateType:
         """Return the state of the sensor - total number of changes."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        changes: dict[str, Any] = {}
-        if integ is not None:
-            sched = cast(
-                dict[str, Any], integ.get("schedule", {}).get(self.student_id, {})
-            )
-            changes = cast(dict[str, Any], sched.get("changes", {}) or {})
+        changes = self._changes()
 
         today_changes = len(changes.get("today", []))
         tomorrow_changes = len(changes.get("tomorrow", []))
@@ -672,13 +700,7 @@ class ScheduleChangesSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEn
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the structured schedule changes for LLM processing."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        changes: dict[str, Any] = {}
-        if integ is not None:
-            sched = cast(
-                dict[str, Any], integ.get("schedule", {}).get(self.student_id, {})
-            )
-            changes = cast(dict[str, Any], sched.get("changes", {}) or {})
+        changes = self._changes()
 
         if not changes:
             return {
@@ -1154,6 +1176,11 @@ class NextExamCountdownSensor(CoordinatorEntity[SchulmanagerCoordinator], Sensor
         """Return if entity is available."""
         return super().available and self.coordinator.has_student_data("exams", self.student_id)
 
+    async def async_added_to_hass(self) -> None:
+        """Count down at midnight."""
+        await super().async_added_to_hass()
+        self.async_on_remove(_track_midnight(self))
+
     @property
     def native_value(self) -> StateType:
         """Return days until next exam."""
@@ -1485,14 +1512,8 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
 
     def _get_today_lessons(self) -> list[dict[str, Any]]:
         """Return today's lesson list from coordinator data."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        if integ is None:
-            return []
-        sched = cast(dict[str, Any], integ.get("schedule", {}).get(self.student_id, {}))
-        # "today" is fixed at fetch time and stays yesterday's plan after midnight
-        # until the next refresh; the week map is keyed by date.
-        week = cast(dict[str, list[dict[str, Any]]], sched.get("week") or {})
-        return week.get(dt_util.now().date().isoformat()) or []
+        view = _student_day_view(self.coordinator, self.student_id)
+        return view["today"] if view else []
 
     @staticmethod
     def _parse_time(time_str: str | None) -> time | None:

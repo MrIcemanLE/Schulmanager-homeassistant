@@ -31,6 +31,14 @@ class ScheduleChanges(TypedDict):
     summary: str
 
 
+class ScheduleDayView(TypedDict):
+    """Lessons and changes of today and tomorrow, derived from the week map."""
+
+    today: list[dict[str, Any]]
+    tomorrow: list[dict[str, Any]]
+    changes: ScheduleChanges
+
+
 class SchedulePayload(TypedDict):
     """Typed schedule payload returned by the client."""
 
