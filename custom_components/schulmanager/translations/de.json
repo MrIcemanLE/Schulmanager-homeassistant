@@ -43,6 +43,11 @@
         "name": "Ungelesene Nachrichten"
       }
     },
+    "binary_sensor": {
+      "sick_today": {
+        "name": "Krank heute"
+      }
+    },
     "todo": {
       "homework": {
         "name": "Hausaufgaben"
@@ -119,6 +124,7 @@
           "enable_letters": "Ungelesene Elternbriefe abrufen",
           "enable_messages": "Ungelesene Nachrichten abrufen",
           "enable_classbook": "Klassenbucheinträge abrufen",
+          "enable_sick_notes": "Krankmeldungen abrufen",
           "range_past_days": "Tage in der Vergangenheit",
           "range_future_days": "Tage in der Zukunft",
           "refresh_cooldown": "Abkühlzeit für manuelle Aktualisierung (Minuten, 5-30)",
@@ -129,7 +135,8 @@
         "data_description": {
           "enable_letters": "Anzahl und Titel ungelesener Elternbriefe. Briefe werden nicht geöffnet und bleiben in der App ungelesen.",
           "enable_messages": "Anzahl ungelesener Nachrichten und betroffene Unterhaltungen. Nachrichtentexte werden nicht geladen, es werden keine Lesebestätigungen ausgelöst.",
-          "enable_classbook": "Kalender, Zähler und ein Ereignis mit Logbucheintrag bei neuen Einträgen. Die Texte können sensibel sein und sind für alle Home-Assistant-Benutzer sichtbar."
+          "enable_classbook": "Kalender, Zähler und ein Ereignis mit Logbucheintrag bei neuen Einträgen. Die Texte können sensibel sein und sind für alle Home-Assistant-Benutzer sichtbar.",
+          "enable_sick_notes": "Krank heute (an, solange eine Krankmeldung den heutigen Tag abdeckt), ein Kalender und die letzten Krankmeldungen als Attribute. Gesundheitsdaten, sichtbar für alle Home-Assistant-Benutzer. Der Zeitraum richtet sich nach „Tage in der Vergangenheit“."
         }
       }
     }

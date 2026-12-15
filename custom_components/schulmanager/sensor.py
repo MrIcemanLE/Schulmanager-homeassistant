@@ -14,14 +14,11 @@ from typing import Any, cast
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import (
-    async_track_time_change,
-    async_track_time_interval,
-)
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -34,7 +31,7 @@ from .coordinator import SchulmanagerCoordinator
 from .lesson_info import extract_original_info, extract_primary_info, normalize_hour
 from .privacy import get_logger
 from .types import IntegrationData, ScheduleDayView
-from .util import normalize_student_slug
+from .util import normalize_student_slug, track_midnight
 
 _LOGGER = get_logger(__name__)
 
@@ -172,17 +169,6 @@ def _student_day_view(
     )
 
 
-def _track_midnight(entity: SensorEntity) -> CALLBACK_TYPE:
-    """Rewrite the entity state when the date changes, not only on the next fetch."""
-    return async_track_time_change(
-        entity.hass,
-        callback(lambda _: entity.async_write_ha_state()),
-        hour=0,
-        minute=0,
-        second=0,
-    )
-
-
 class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     """Sensor entity for student schedule."""
 
@@ -236,7 +222,7 @@ class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Move to the new day at midnight."""
         await super().async_added_to_hass()
-        self.async_on_remove(_track_midnight(self))
+        self.async_on_remove(track_midnight(self))
 
     @property
     def native_value(self) -> StateType:
@@ -682,7 +668,7 @@ class ScheduleChangesSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEn
     async def async_added_to_hass(self) -> None:
         """Move to the new day at midnight."""
         await super().async_added_to_hass()
-        self.async_on_remove(_track_midnight(self))
+        self.async_on_remove(track_midnight(self))
 
     def _changes(self) -> dict[str, Any]:
         view = _student_day_view(self.coordinator, self.student_id)
@@ -1179,7 +1165,7 @@ class NextExamCountdownSensor(CoordinatorEntity[SchulmanagerCoordinator], Sensor
     async def async_added_to_hass(self) -> None:
         """Count down at midnight."""
         await super().async_added_to_hass()
-        self.async_on_remove(_track_midnight(self))
+        self.async_on_remove(track_midnight(self))
 
     @property
     def native_value(self) -> StateType:

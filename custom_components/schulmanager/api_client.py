@@ -33,6 +33,7 @@ from .privacy import (
     register_user_id,
     safe_filename,
 )
+from .sick_notes import group_sick_notes
 from .types import GradesPayload, ScheduleChange, ScheduleDayView, SchedulePayload
 from .utils import common_headers, ensure_authenticated, sanitize_for_log
 
@@ -673,6 +674,27 @@ class SchulmanagerClient:
             optional_module=True,
         )
         return data if isinstance(data, list) else []
+
+    async def fetch_sick_notes(self, since: date) -> list[dict[str, Any]]:
+        """Fetch the sick notes of all students of the account that end on or after a day.
+
+        Same query as the sick note list of the web app: one answer for the whole
+        account, without a student filter.
+        """
+        data = await self._api_call(
+            "sick",
+            "poqa",
+            {
+                "action": {
+                    "model": "modules/sick/sick-note",
+                    "action": "findAll",
+                    "parameters": [{"where": {"endDate": {"$gte": since.isoformat()}}}],
+                }
+            },
+            "sick_notes",
+            optional_module=True,
+        )
+        return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
 
     @staticmethod
     def _convert_calendar_event_to_exam(event: dict[str, Any]) -> dict[str, Any] | None:
@@ -1955,6 +1977,7 @@ class SchulmanagerClient:
                 "letters": True,
                 "messages": True,
                 "classbook": False,
+                "sick_notes": False,
             }
 
         result: dict[str, Any] = {
@@ -2041,6 +2064,26 @@ class SchulmanagerClient:
                     _LOGGER.warning(
                         "Schulmanager: class book fetch failed for %s: %s", sid, err
                     )
+
+        # Key stays absent on failure so the entities become unavailable
+        if (
+            enabled_features.get("sick_notes", False)
+            and self._students
+            and "sick_notes" not in self._unavailable_modules
+        ):
+            try:
+                past_days = int((date_range_config or {}).get("past_days", 30))
+                result["sick_notes"] = group_sick_notes(
+                    await self.fetch_sick_notes(
+                        dt_util.now().date() - timedelta(days=max(past_days, 0))
+                    ),
+                    [st["id"] for st in self._students],
+                )
+            except ModuleUnavailableError:
+                _LOGGER.info("Schulmanager: sick notes not available, skipping")
+                self._unavailable_modules.add("sick_notes")
+            except Exception as err:
+                _LOGGER.warning("Schulmanager: sick notes fetch failed: %s", err)
 
         # Account-level data (not per student)
         # Keys stay absent on failure so the sensors become unavailable
@@ -2537,8 +2580,9 @@ class SchulmanagerHubClient:
             for key in ["homework", "schedule", "exams", "grades"]:
                 if key in client_result:
                     result[key].update(client_result[key])
-            if "classbook" in client_result:
-                result.setdefault("classbook", {}).update(client_result["classbook"])
+            for key in ("classbook", "sick_notes"):
+                if key in client_result:
+                    result.setdefault(key, {}).update(client_result[key])
 
             # Merge account-level data (letters/messages) across schools
             if "letters_unread" in client_result:

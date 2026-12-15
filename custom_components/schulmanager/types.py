@@ -121,3 +121,5 @@ class IntegrationData(_IntegrationDataBase, total=False):
     messages_unread_count: int
     # student_id -> entry types with their class book entries, as returned by the API
     classbook: dict[str, list[dict[str, Any]]]
+    # student_id -> sick notes (see sick_notes.py), newest first
+    sick_notes: dict[str, list[dict[str, Any]]]

@@ -4,6 +4,10 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.event import async_track_time_change
+
 GERMAN_MAP = {
     "ä": "ae",
     "ö": "oe",
@@ -24,3 +28,14 @@ def normalize_student_slug(name: str) -> str:
     if not name:
         name = "schueler"
     return name[:60]
+
+
+def track_midnight(entity: Entity) -> CALLBACK_TYPE:
+    """Rewrite the entity state when the date changes, not only on the next fetch."""
+    return async_track_time_change(
+        entity.hass,
+        callback(lambda _: entity.async_write_ha_state()),
+        hour=0,
+        minute=0,
+        second=0,
+    )

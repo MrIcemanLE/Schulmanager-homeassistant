@@ -1,5 +1,20 @@
 # Schulmanager Integration – Changelog
 
+## 0.16.0b1 (2026-12-15) – Beta
+
+**Kurz gesagt:** Neu: Krankmeldungen pro Kind als Binärsensor „Krank heute“ und als Kalender, zum Beispiel für Heizung oder Schulansagen an Krankheitstagen. Die Funktion ist ab Werk aus.
+
+### ✨ Neu
+
+- **Krankmeldungen (Danke an @heisenbugcoder, Issue #33):**
+  - **Binärsensor „Krank heute“** pro Kind: an, solange eine Krankmeldung den heutigen Tag abdeckt, mit Wechsel um Mitternacht. Attribute: Zeitraum (`start_date`, `end_date`), `start_time`, `excused` (Entschuldigung entgegengenommen), `source`, `unexcused_count` und die Liste `notes`.
+  - **Kalender „Krankmeldungen“** pro Kind: jede Krankmeldung als ganztägiger Termin über ihren ganzen Zeitraum.
+  - Einschalten in den Optionen mit **Krankmeldungen abrufen**. Der Zeitraum richtet sich nach **Tage in der Vergangenheit**. Der Kommentar der Eltern wird nicht übernommen.
+  - Ob `excused` bei Schulen mit „Online-Krankmeldungen automatisch entschuldigen“ sofort `true` ist, ist ungeprüft (Rückmeldung willkommen).
+  - Die Funktion ist eine Beta: Namen und Attribute können sich noch ändern. Rückmeldungen gern im Issue #33.
+
+---
+
 ## 0.15.1 (2026-12-14)
 
 ### 🐛 Bugfixes

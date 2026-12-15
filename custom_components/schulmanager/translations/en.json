@@ -43,6 +43,11 @@
         "name": "Unread messages"
       }
     },
+    "binary_sensor": {
+      "sick_today": {
+        "name": "Sick today"
+      }
+    },
     "todo": {
       "homework": {
         "name": "Homework"
@@ -119,6 +124,7 @@
           "enable_letters": "Fetch unread parent letters",
           "enable_messages": "Fetch unread messages",
           "enable_classbook": "Fetch class book entries",
+          "enable_sick_notes": "Fetch sick notes",
           "range_past_days": "Days in the past",
           "range_future_days": "Days in the future",
           "refresh_cooldown": "Manual refresh cooldown (minutes, 5-30)",
@@ -129,7 +135,8 @@
         "data_description": {
           "enable_letters": "Number and titles of unread parent letters. Letters are not opened, so they stay unread in the app.",
           "enable_messages": "Number of unread messages and affected conversations. Message texts are not loaded, so no read receipts are sent.",
-          "enable_classbook": "Calendar, counter and an event with logbook entry for new entries. The texts can be sensitive and are visible to every Home Assistant user."
+          "enable_classbook": "Calendar, counter and an event with logbook entry for new entries. The texts can be sensitive and are visible to every Home Assistant user.",
+          "enable_sick_notes": "Sick today (on while a sick note covers today), a calendar and the recent sick notes as attributes. Health data, visible to every Home Assistant user. The period comes from \"Days in the past\"."
         }
       }
     }

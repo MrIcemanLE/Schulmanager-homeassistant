@@ -46,10 +46,11 @@ from .api_client import (
 )
 from .classbook import classbook_store
 from .const import (
-    DEFAULT_ENABLE_CLASSBOOK,
     CONF_PASSWORD,
     CONF_USER_DEVICES,
     CONF_USERNAME,
+    DEFAULT_ENABLE_CLASSBOOK,
+    DEFAULT_ENABLE_SICK_NOTES,
     DOMAIN,
     OPT_ENABLE_CLASSBOOK,
     OPT_ENABLE_EXAMS,
@@ -58,6 +59,7 @@ from .const import (
     OPT_ENABLE_LETTERS,
     OPT_ENABLE_MESSAGES,
     OPT_ENABLE_SCHEDULE,
+    OPT_ENABLE_SICK_NOTES,
     VERSION,
 )
 from .coordinator import SchulmanagerCoordinator
@@ -327,6 +329,7 @@ def platforms_for_options(options: Mapping[str, Any]) -> list[Platform]:
         )
     }
     classbook = bool(options.get(OPT_ENABLE_CLASSBOOK, DEFAULT_ENABLE_CLASSBOOK))
+    sick_notes = bool(options.get(OPT_ENABLE_SICK_NOTES, DEFAULT_ENABLE_SICK_NOTES))
     platforms = []
     if (
         classbook
@@ -339,7 +342,14 @@ def platforms_for_options(options: Mapping[str, Any]) -> list[Platform]:
         platforms.append(Platform.SENSOR)
     if enabled[OPT_ENABLE_HOMEWORK]:
         platforms.append(Platform.TODO)
-    if classbook or enabled[OPT_ENABLE_EXAMS] or enabled[OPT_ENABLE_SCHEDULE]:
+    if sick_notes:
+        platforms.append(Platform.BINARY_SENSOR)
+    if (
+        classbook
+        or sick_notes
+        or enabled[OPT_ENABLE_EXAMS]
+        or enabled[OPT_ENABLE_SCHEDULE]
+    ):
         platforms.append(Platform.CALENDAR)
     # Always loaded for the manual refresh button
     platforms.append(Platform.BUTTON)

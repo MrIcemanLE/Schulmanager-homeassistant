@@ -37,6 +37,7 @@ from .const import (
     OPT_ENABLE_LETTERS,
     OPT_ENABLE_MESSAGES,
     OPT_ENABLE_SCHEDULE,
+    OPT_ENABLE_SICK_NOTES,
     OPT_RANGE_FUTURE_DAYS,
     OPT_RANGE_PAST_DAYS,
     OPT_REFRESH_COOLDOWN,
@@ -335,6 +336,12 @@ class SchulmanagerOptionsFlowHandler(OptionsFlow):
                     OPT_ENABLE_CLASSBOOK,
                     default=opts.get(
                         OPT_ENABLE_CLASSBOOK, DEFAULT_OPTIONS[OPT_ENABLE_CLASSBOOK]
+                    ),
+                ): cv.boolean,
+                vol.Required(
+                    OPT_ENABLE_SICK_NOTES,
+                    default=opts.get(
+                        OPT_ENABLE_SICK_NOTES, DEFAULT_OPTIONS[OPT_ENABLE_SICK_NOTES]
                     ),
                 ): cv.boolean,
                 vol.Required(

@@ -23,6 +23,7 @@ from .const import (
     DEFAULT_ENABLE_CLASSBOOK,
     DEFAULT_ENABLE_MESSAGES,
     DEFAULT_ENABLE_SCHEDULE,
+    DEFAULT_ENABLE_SICK_NOTES,
     DEFAULT_REFRESH_COOLDOWN,
     MAX_REFRESH_COOLDOWN,
     MIN_REFRESH_COOLDOWN,
@@ -33,6 +34,7 @@ from .const import (
     OPT_ENABLE_CLASSBOOK,
     OPT_ENABLE_MESSAGES,
     OPT_ENABLE_SCHEDULE,
+    OPT_ENABLE_SICK_NOTES,
     OPT_REFRESH_COOLDOWN,
 )
 from .privacy import debug_enabled, get_logger
@@ -189,6 +191,7 @@ def get_feature_config(config_entry: ConfigEntry) -> dict[str, bool]:
         "letters": options.get(OPT_ENABLE_LETTERS, DEFAULT_ENABLE_LETTERS),
         "messages": options.get(OPT_ENABLE_MESSAGES, DEFAULT_ENABLE_MESSAGES),
         "classbook": options.get(OPT_ENABLE_CLASSBOOK, DEFAULT_ENABLE_CLASSBOOK),
+        "sick_notes": options.get(OPT_ENABLE_SICK_NOTES, DEFAULT_ENABLE_SICK_NOTES),
     }
 
 

@@ -1,7 +1,7 @@
 """Calendar platform for Schulmanager integration."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
@@ -22,6 +22,7 @@ from .const import (
 from .coordinator import SchulmanagerCoordinator
 from .lesson_info import normalize_hour, student_group_ids
 from .privacy import get_logger
+from .sick_notes import source_label
 from .util import normalize_student_slug
 
 _LOGGER = get_logger(__name__)
@@ -76,6 +77,8 @@ async def async_setup_entry(
         # Only present if enabled and the school offers the module
         if sid in (coord.data or {}).get("classbook", {}):
             entities.append(ClassbookCalendar(client, coord, sid, name, slug))
+        if sid in (coord.data or {}).get("sick_notes", {}):
+            entities.append(SickNoteCalendar(client, coord, sid, name, slug))
         # Schedule calendar (optional)
         if enable_schedule:
             entities.append(
@@ -437,6 +440,93 @@ class ClassbookCalendar(ExamCalendarBase):
         ]
         if exam["text"]:
             parts.append(exam["text"])
+        return "\n".join(parts)
+
+
+class SickNoteCalendar(ExamCalendarBase):
+    """Calendar entity for sick notes, as all-day events over their whole period."""
+
+    _data_key = "sick_notes"
+
+    def __init__(
+        self,
+        client: Any,
+        coordinator: SchulmanagerCoordinator,
+        student_id: str,
+        student_name: str,
+        slug: str,
+    ) -> None:
+        """Initialize the calendar entity."""
+        super().__init__(
+            client,
+            coordinator,
+            student_id,
+            student_name,
+            slug,
+            unique_suffix="sick_notes",
+            name_suffix="Krankmeldungen",
+            icon="mdi:emoticon-sick-outline",
+        )
+
+    def _iter_exam_items(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the sick notes of this student."""
+        return (data.get("sick_notes") or {}).get(self.student_id) or []
+
+    @staticmethod
+    def _days(note: dict[str, Any]) -> tuple[date, date]:
+        """Return the first day and the day after the last (the calendar's end is exclusive)."""
+        return (
+            date.fromisoformat(note["start_date"]),
+            date.fromisoformat(note["end_date"]) + timedelta(days=1),
+        )
+
+    def _to_event(self, note: dict[str, Any]) -> CalendarEvent:
+        start, end = self._days(note)
+        return CalendarEvent(
+            start=start,
+            end=end,
+            summary="Krankmeldung",
+            description=self._generate_exam_description(note),
+        )
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        """Return the sick note of today, else the next one."""
+        today = dt_util.now().date()
+        upcoming = [
+            note
+            for note in self._iter_exam_items(cast(dict[str, Any], self.coordinator.data))
+            if self._days(note)[1] > today
+        ]
+        if not upcoming:
+            return None
+        return self._to_event(min(upcoming, key=lambda note: self._days(note)[0]))
+
+    async def async_get_events(
+        self,
+        hass: HomeAssistant,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> list[CalendarEvent]:
+        """Get the sick notes that overlap a date range."""
+        data = cast(dict[str, Any], self.coordinator.data)
+        events = [
+            self._to_event(note)
+            for note in self._iter_exam_items(data)
+            if dt_util.start_of_local_day(self._days(note)[1]) > start_date
+            and dt_util.start_of_local_day(self._days(note)[0]) < end_date
+        ]
+        events.sort(key=lambda event: event.start)
+        return events
+
+    def _generate_exam_description(self, exam: dict) -> str:
+        """Generate description text for a sick note."""
+        parts = []
+        if exam["start_time"]:
+            parts.append(f"Ab: {exam['start_time']} Uhr")
+        parts.append(f"Entschuldigung: {'eingereicht' if exam['excused'] else 'offen'}")
+        if reporter := source_label(exam["source"]):
+            parts.append(f"Gemeldet von: {reporter}")
         return "\n".join(parts)
 
 

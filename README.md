@@ -12,6 +12,7 @@ Bringt Stundenplan, Arbeiten, Hausaufgaben und Noten aus Schulmanager Online dir
 - **🧮 Noten** – Pro Fach und Gesamtdurchschnitt mit detaillierten Zusammenfassungen, inkl. Punktesystem der gymnasialen Oberstufe (Sek II, 0–15 Punkte)
 - **🔔 Ereignisse** – Bei neuen Hausaufgaben oder Noten
 - **✉️ Elternbriefe & Nachrichten** – Anzahl ungelesener Elternbriefe und Messenger-Nachrichten (ohne etwas als gelesen zu markieren)
+- **🤒 Krankmeldungen** *(Beta)* – Ob ein Kind heute krankgemeldet ist, als Binärsensor und Kalender (ab Werk aus)
 - **🏫 Multi-School Support** – Automatische Verwaltung bei Kindern an mehreren Schulen
 
 ## 🔧 Installation
@@ -56,6 +57,7 @@ Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0; Version 0.14.x läu
 | **Ungelesene Elternbriefe abrufen** | ✅ Ein | Sensor mit Anzahl und Details ungelesener Elternbriefe |
 | **Ungelesene Nachrichten abrufen** | ✅ Ein | Sensor mit Anzahl ungelesener Messenger-Nachrichten und betroffenen Unterhaltungen |
 | **Klassenbucheinträge abrufen** | ❌ Aus | Kalender, Zähler und Ereignis mit Logbucheintrag bei neuen Einträgen ([Details](#-klassenbuch)) |
+| **Krankmeldungen abrufen** *(Beta)* | ❌ Aus | Binärsensor „Krank heute“ und Kalender mit den Krankmeldungen ([Details](#-krankmeldungen-beta)) |
 
 ### Stundenplan-Einstellungen
 | Parameter | Standard | Beschreibung |
@@ -82,6 +84,10 @@ Die Integration legt pro Schüler ein Gerät an, dazu das Gerät „Schulmanager
 - `calendar.<schüler>_arbeiten` – Klausuren und Tests
 - `calendar.<schüler>_schultermine` – Schulweite Events (z.B. Schulball, BLF)
 - `calendar.<schüler>_klassenbuch` – Klassenbucheinträge als ganztägige Termine (nur wenn aktiviert)
+- `calendar.<schüler>_krankmeldungen` – Krankmeldungen als ganztägige Termine über den ganzen Zeitraum (nur wenn aktiviert, Beta)
+
+### Binärsensoren
+- `binary_sensor.<schüler>_krank_heute` – An, solange eine Krankmeldung den heutigen Tag abdeckt (nur wenn aktiviert, Beta; bei englischer Spracheinstellung `…_sick_today`)
 
 ### Sensoren
 - `sensor.<schüler>_aktuelle_stunde` – Aktuelle Unterrichtsstunde (Echtzeit, Minutenaktualisierung). Entfallene Stunden werden übersprungen. Attribute: `current_subject`, `current_subject_full`, `current_subject_label`, `current_teacher`, `current_room`, `lesson_end`, `next_subject`, `next_lesson_start`
@@ -324,6 +330,37 @@ cards:
       - sensor.schueler_beispiel_noten_gesamt
       - sensor.schueler_beispiel_tage_bis_nachste_arbeit
 ```
+
+## 🤒 Krankmeldungen (Beta)
+
+Zeigt die Krankmeldungen, die im Schulmanager unter **Krankmeldungen** (Schulen können das Modul in „Absenzmeldung“ umbenennen) erfasst sind, egal ob von den Eltern oder von der Schule. Verfügbar ab Version 0.16.0b1 als Beta. Die Funktion ist ab Werk aus und lässt sich in den Optionen der Integration mit **Krankmeldungen abrufen** einschalten. Der Zeitraum richtet sich nach **Tage in der Vergangenheit** (Standard: 30 Tage), Krankmeldungen in der Zukunft werden immer mit abgerufen.
+
+- **Binärsensor „Krank heute“:** an, solange eine Krankmeldung den heutigen Tag abdeckt. Der Wechsel auf den neuen Tag passiert um Mitternacht. Eine Krankmeldung ab einer Uhrzeit (Kind wird mittags abgeholt) zählt für den ganzen Tag.
+- **Kalender „Krankmeldungen“:** jede Krankmeldung als ganztägiger Termin über ihren ganzen Zeitraum. Die Beschreibung nennt die Uhrzeit, den Stand der Entschuldigung und wer die Krankmeldung erfasst hat.
+
+Attribute des Binärsensors:
+
+| Attribut | Bedeutung |
+|----------|-----------|
+| `start_date`, `end_date` | Zeitraum der heutigen Krankmeldung (nur wenn der Sensor an ist) |
+| `start_time` | Uhrzeit, ab der das Kind krank ist, falls angegeben (nur wenn an) |
+| `excused` | `true`, sobald die Schule die Entschuldigung entgegengenommen hat (Schulmanager-Feld `handedInCertificate`, nur wenn an) |
+| `source` | Wer die Krankmeldung erfasst hat, z. B. `Parent` (Eltern) oder `Internal` (Schule) (nur wenn an) |
+| `unexcused_count` | Anzahl der Krankmeldungen im Zeitraum, deren Entschuldigung noch offen ist |
+| `notes` | Liste der Krankmeldungen im Zeitraum, neueste zuerst (wird nicht in der Historie gespeichert) |
+
+Beispiel: Morgens keine Schulansage, wenn das Kind krank ist:
+
+```yaml
+conditions:
+  - condition: state
+    entity_id: binary_sensor.schule_max_mustermann_krank_heute
+    state: "off"
+```
+
+> **Hinweis zur Entschuldigung:** Schulen können in Schulmanager einstellen, Online-Krankmeldungen automatisch zu entschuldigen. Ob `excused` dann sofort `true` ist, konnte ich nicht prüfen (an der Testschule ist die Einstellung aus). Bitte melden, falls `unexcused_count` bei dir dauerhaft hochzählt.
+
+> **Datenschutz:** Krankmeldungen sind Gesundheitsdaten und für alle Benutzer deiner Home-Assistant-Installation sichtbar. Der Kommentar, den Eltern zur Krankmeldung schreiben können, wird bewusst nicht übernommen. Der Zustand des Binärsensors und seine Attribute außer `notes` landen wie bei jeder Entität in der Verlaufsdatenbank.
 
 ## ❓ Häufige Fragen
 
