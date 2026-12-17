@@ -103,10 +103,13 @@ class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             else:
                 students = hub.get_all_students()
-                if not students:
+                teachers = hub.get_all_teachers()
+                if not students and not teachers:
                     errors["base"] = "no_students"
                 else:
-                    _LOGGER.info("Found %d students", len(students))
+                    _LOGGER.info(
+                        "Found %d students and %d teachers", len(students), len(teachers)
+                    )
 
                     # Build entry data; store schools (multi-school) or institution_id (single-school)
                     entry_data: dict[str, Any] = {

@@ -224,7 +224,7 @@ class SchulmanagerCoordinator(DataUpdateCoordinator[IntegrationData]):
         A failed fetch keeps the last good schedule, marked as stale.
         """
         exports: dict[str, dict[str, Any]] = {}
-        for student in data.get("students", []):
+        for student in [*data.get("students", []), *data.get("teachers", [])]:
             sid = str(student.get("id"))
             export = export_student_schedule(
                 entry_id,

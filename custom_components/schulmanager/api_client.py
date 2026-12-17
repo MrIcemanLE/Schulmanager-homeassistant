@@ -35,6 +35,7 @@ from .privacy import (
 )
 from .sick_notes import group_sick_notes
 from .types import GradesPayload, ScheduleChange, ScheduleDayView, SchedulePayload
+from .util import TEACHER_KEY_PREFIX
 from .utils import common_headers, ensure_authenticated, sanitize_for_log
 
 LOGIN_URL = "https://login.schulmanager-online.de/api/login"
@@ -84,6 +85,7 @@ class SchulmanagerClient:
         self._token: str | None = None
         self._bundle_version: str | None = None
         self._students: list[dict[str, Any]] = []
+        self._teachers: list[dict[str, Any]] = []
         self._subjects_cache: dict[int, dict[str, Any]] = {}
         self.data: dict[str, Any] | None = None
         self._institution_id: int | None = institution_id
@@ -128,6 +130,37 @@ class SchulmanagerClient:
     def get_students(self) -> list[dict[str, Any]]:
         """Return the discovered students for this account."""
         return list(self._students)
+
+    def get_teachers(self) -> list[dict[str, Any]]:
+        """Return the discovered teachers for this account."""
+        return list(self._teachers)
+
+    @staticmethod
+    def _extract_teachers(user: dict[str, Any]) -> list[dict[str, Any]]:
+        """Extract the teachers of a login response's user object.
+
+        "id" is a key that cannot collide with student ids; the raw record
+        is what the web app sends as the timetable owner.
+        """
+        teachers: list[dict[str, Any]] = []
+        for record in user.get("associatedTeachers") or []:
+            if not isinstance(record, dict) or not record.get("id"):
+                continue
+            name = (
+                f"{record.get('firstname') or ''} {record.get('lastname') or ''}".strip()
+                or "Lehrkraft"
+            )
+            teachers.append(
+                {
+                    "id": f"{TEACHER_KEY_PREFIX}{record['id']}",
+                    "name": name,
+                    "record": {
+                        key: record.get(key)
+                        for key in ("id", "firstname", "lastname", "abbreviation")
+                    },
+                }
+            )
+        return teachers
 
     @staticmethod
     def _student_from_record(record: dict[str, Any]) -> dict[str, Any] | None:
@@ -383,6 +416,7 @@ class SchulmanagerClient:
                 _LOGGER.debug("Extracted institutionId from login: %s", self._institution_id)
 
         self._students = self._extract_students(user)
+        self._teachers = self._extract_teachers(user)
 
         await self._dump("students_extracted.json", self._students)
 
@@ -675,11 +709,13 @@ class SchulmanagerClient:
         )
         return data if isinstance(data, list) else []
 
-    async def fetch_sick_notes(self, since: date) -> list[dict[str, Any]]:
-        """Fetch the sick notes of all students of the account that end on or after a day.
+    async def fetch_sick_notes(
+        self, since: date, student_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """Fetch the sick notes of these students that end on or after a day.
 
-        Same query as the sick note list of the web app: one answer for the whole
-        account, without a student filter.
+        The web app asks without a student filter, but an account that is also a
+        teacher would then receive the notes of other people's children.
         """
         data = await self._api_call(
             "sick",
@@ -688,7 +724,14 @@ class SchulmanagerClient:
                 "action": {
                     "model": "modules/sick/sick-note",
                     "action": "findAll",
-                    "parameters": [{"where": {"endDate": {"$gte": since.isoformat()}}}],
+                    "parameters": [
+                        {
+                            "where": {
+                                "studentId": {"$in": [int(sid) for sid in student_ids]},
+                                "endDate": {"$gte": since.isoformat()},
+                            }
+                        }
+                    ],
                 }
             },
             "sick_notes",
@@ -914,12 +957,7 @@ class SchulmanagerClient:
         self, student_id: str, class_id: int | None = None, weeks: int = 2
     ) -> SchedulePayload:
         """Optimized schedule fetching using bundle version and browser API calls."""
-        return await self._fetch_schedule_optimized(student_id, weeks)
-
-    async def _fetch_schedule_optimized(self, student_id: str, weeks: int = 2) -> SchedulePayload:
-        """Optimized schedule fetching using exact browser API call pattern."""
         sid = int(student_id)
-        today = dt_util.now().date()
 
         # Get student info for complete API call
         student_info = None
@@ -937,6 +975,44 @@ class SchulmanagerClient:
                 "changes": {"today": [], "tomorrow": [], "summary": "Keine Stundenplanänderungen für heute und morgen"},
             }
 
+        owner = {
+            "student": {
+                "id": sid,
+                "firstname": (
+                    student_info["name"].split()[0]
+                    if student_info["name"]
+                    else ""
+                ),
+                "lastname": (
+                    " ".join(student_info["name"].split()[1:])
+                    if len(student_info["name"].split()) > 1
+                    else ""
+                ),
+                "classId": student_info.get("classId"),
+                "class": {
+                    "id": student_info.get("classId"),
+                    "name": None,  # We don't have class name
+                    "gradeLevels": None,
+                    "isCourseSystem": None
+                }
+            }
+        }
+        return await self._fetch_schedule_optimized(owner, str(sid), weeks)
+
+    async def fetch_teacher_schedule(
+        self, teacher: dict[str, Any], weeks: int = 2
+    ) -> SchedulePayload:
+        """Fetch a teacher's own timetable, the same request the web app makes."""
+        return await self._fetch_schedule_optimized(
+            {"teacher": teacher["record"]}, teacher["id"], weeks
+        )
+
+    async def _fetch_schedule_optimized(
+        self, owner: dict[str, Any], dump_key: str, weeks: int = 2
+    ) -> SchedulePayload:
+        """Fetch the lessons of a student or teacher with the browser's batch call."""
+        today = dt_util.now().date()
+
         # Get bundle version (with fallback to dummy value)
         bundle_version = await self._discover_bundle_version()
 
@@ -949,26 +1025,7 @@ class SchulmanagerClient:
                     "moduleName": "schedules",
                     "endpointName": "get-actual-lessons",
                     "parameters": {
-                        "student": {
-                            "id": sid,
-                            "firstname": (
-                                student_info["name"].split()[0]
-                                if student_info["name"]
-                                else ""
-                            ),
-                            "lastname": (
-                                " ".join(student_info["name"].split()[1:])
-                                if len(student_info["name"].split()) > 1
-                                else ""
-                            ),
-                            "classId": student_info.get("classId"),
-                            "class": {
-                                "id": student_info.get("classId"),
-                                "name": None,  # We don't have class name
-                                "gradeLevels": None,
-                                "isCourseSystem": None
-                            }
-                        },
+                        **owner,
                         "start": start_of_week.isoformat(),
                         "end": end_of_range.isoformat()
                     }
@@ -993,14 +1050,14 @@ class SchulmanagerClient:
             "Authorization": f"Bearer {self._token}",
         }
 
-        await self._dump(f"schedule_batch_request_{sid}.json", batch_payload)
+        await self._dump(f"schedule_batch_request_{dump_key}.json", batch_payload)
 
         async with sess.post(CALLS_URL, json=batch_payload, headers=headers) as resp:
             if resp.status != 200:
                 raise RuntimeError(f"Batch API call failed with status {resp.status}")
 
             response_data = await resp.json()
-            await self._dump(f"schedule_batch_response_{sid}.json", {
+            await self._dump(f"schedule_batch_response_{dump_key}.json", {
                 "status": resp.status,
                 "data": response_data
             })
@@ -1947,6 +2004,31 @@ class SchulmanagerClient:
             },
         )
 
+    async def _update_teacher_schedules(
+        self, schedules: dict[str, Any], enabled: bool, weeks: int
+    ) -> None:
+        """Add the timetables of the account's teachers; they get no student data."""
+        for teacher in self._teachers:
+            tid = teacher["id"]
+            if not enabled:
+                schedules[tid] = {
+                    "today": [],
+                    "tomorrow": [],
+                    "week": {},
+                    "changes": {
+                        "today": [],
+                        "tomorrow": [],
+                        "summary": "Keine Stundenplanänderungen für heute und morgen",
+                    },
+                }
+                continue
+            try:
+                schedules[tid] = await self.fetch_teacher_schedule(teacher, weeks)
+            except Exception as err:
+                _LOGGER.warning(
+                    "Schulmanager: schedule fetch failed for %s: %s", tid, err
+                )
+
     async def async_update(self, enabled_features: dict[str, bool] | None = None, date_range_config: dict[str, int] | None = None) -> dict[str, Any]:
         """Pull latest data for all students and return structured dict with optional feature filtering."""
         # Always re-authenticate to ensure the JWT is fresh (tokens expire server-side
@@ -1982,6 +2064,7 @@ class SchulmanagerClient:
 
         result: dict[str, Any] = {
             "students": list(self._students),
+            "teachers": list(self._teachers),
             "homework": {},
             "schedule": {},
             "exams": {},
@@ -2065,6 +2148,10 @@ class SchulmanagerClient:
                         "Schulmanager: class book fetch failed for %s: %s", sid, err
                     )
 
+        await self._update_teacher_schedules(
+            result["schedule"], enabled_features.get("schedule", True), weeks
+        )
+
         # Key stays absent on failure so the entities become unavailable
         if (
             enabled_features.get("sick_notes", False)
@@ -2073,11 +2160,12 @@ class SchulmanagerClient:
         ):
             try:
                 past_days = int((date_range_config or {}).get("past_days", 30))
+                student_ids = [st["id"] for st in self._students]
                 result["sick_notes"] = group_sick_notes(
                     await self.fetch_sick_notes(
-                        dt_util.now().date() - timedelta(days=max(past_days, 0))
+                        dt_util.now().date() - timedelta(days=max(past_days, 0)), student_ids
                     ),
-                    [st["id"] for st in self._students],
+                    student_ids,
                 )
             except ModuleUnavailableError:
                 _LOGGER.info("Schulmanager: sick notes not available, skipping")
@@ -2150,6 +2238,7 @@ class SchulmanagerHubClient:
         self._clients: dict[Any, SchulmanagerClient] = {}  # key -> client
         self._school_names: dict[Any, str] = {}  # key -> school name
         self._all_students: list[dict[str, Any]] = []
+        self._all_teachers: list[dict[str, Any]] = []
         self._detected_schools: list[dict[str, Any]] | None = None
         self._failed_schools: list[dict[str, Any]] = []
 
@@ -2200,12 +2289,14 @@ class SchulmanagerHubClient:
                     info = None
                 school_name = (info or {}).get("name") or ""
                 self._school_names[inst_key] = school_name
-                self._all_students = []
-                for student in probe.get_students():
-                    student_with_school = student.copy()
-                    student_with_school["school_id"] = inst_key
-                    student_with_school["school_name"] = school_name
-                    self._all_students.append(student_with_school)
+                self._all_students = [
+                    {**student, "school_id": inst_key, "school_name": school_name}
+                    for student in probe.get_students()
+                ]
+                self._all_teachers = [
+                    {**teacher, "school_id": inst_key, "school_name": school_name}
+                    for teacher in probe.get_teachers()
+                ]
                 _LOGGER.debug(
                     "Single-school account: %d students found",
                     len(self._all_students),
@@ -2375,6 +2466,10 @@ class SchulmanagerHubClient:
                 student_with_school["school_id"] = school_id
                 student_with_school["school_name"] = school_name
                 self._all_students.append(student_with_school)
+            self._all_teachers.extend(
+                {**teacher, "school_id": school_id, "school_name": school_name}
+                for teacher in client.get_teachers()
+            )
 
             _LOGGER.info(
                 "Logged into school '%s': %d students found",
@@ -2485,6 +2580,10 @@ class SchulmanagerHubClient:
         """Return all students with school context (school_name=None for single-school)."""
         return list(self._all_students)
 
+    def get_all_teachers(self) -> list[dict[str, Any]]:
+        """Return all teachers of the account with school context."""
+        return list(self._all_teachers)
+
     def get_failed_schools(self) -> list[dict[str, Any]]:
         """Return the schools whose login failed: {"label", "reason"}.
 
@@ -2539,6 +2638,7 @@ class SchulmanagerHubClient:
         """
         result: dict[str, Any] = {
             "students": list(self._all_students),
+            "teachers": list(self._all_teachers),
             "homework": {},
             "schedule": {},
             "exams": {},

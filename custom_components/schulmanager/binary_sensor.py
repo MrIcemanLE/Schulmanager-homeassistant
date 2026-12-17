@@ -10,12 +10,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
 from .coordinator import SchulmanagerCoordinator
 from .privacy import get_logger
 from .sick_notes import current_sick_note
 from .types import IntegrationData
-from .util import track_midnight
+from .util import person_device_info, track_midnight
 
 _LOGGER = get_logger(__name__)
 
@@ -73,14 +72,7 @@ class SickNoteBinarySensor(
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:

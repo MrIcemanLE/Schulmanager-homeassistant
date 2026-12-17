@@ -1,5 +1,24 @@
 # Schulmanager Integration – Changelog
 
+## 0.16.0b2 (2026-12-18) – Beta
+
+**Kurz gesagt:** Neu: Die Integration lässt sich jetzt auch mit einem Lehrerkonto einrichten und zeigt den eigenen Stundenplan mit Vertretungen. Enthält außerdem die Krankmeldungen aus 0.16.0b1.
+
+### ✨ Neu
+
+- **Lehrkräfte (Danke an @thokabitter, Issue #32):**
+  - Eigenes Gerät pro Lehrkraft mit Kalender „Stundenplan“, „Aktuelle Stunde“, „Stundenplan heute/morgen“, „Stundenplanänderungen“ und „Wochenplan JSON“.
+  - Ungelesene Messenger-Nachrichten kommen wie bei Eltern über das Gerät „Schulmanager Online“.
+  - Hausaufgaben, Noten, Arbeiten, Klassenbuch und Krankmeldungen gehören zu einem Schüler und gibt es für Lehrkräfte nicht.
+  - **Beta, noch nicht mit einem Lehrerkonto erprobt:** Die Abfrage ist aus der Web-App übernommen. Rückmeldungen gern im Issue #32.
+  - `schulmanager.get_schedule` enthält jetzt pro Eintrag das Feld `role` (`student` oder `teacher`).
+
+### 🔒 Geändert
+
+- **Krankmeldungen:** Die Integration fragt nur noch die Krankmeldungen der eigenen Kinder ab. Vorher kam die Antwort für das ganze Konto, was bei einem Konto mit Lehrerrechten auch fremde Meldungen hätte enthalten können (ungeprüft). Wer als Lehrkraft mit eigenem Kind die 0.16.0b1 mit Debug-Logging genutzt hat, sollte die Datei `calls_response_sick_notes.json` im Debug-Ordner löschen.
+
+---
+
 ## 0.16.0b1 (2026-12-15) – Beta
 
 **Kurz gesagt:** Neu: Krankmeldungen pro Kind als Binärsensor „Krank heute“ und als Kalender, zum Beispiel für Heizung oder Schulansagen an Krankheitstagen. Die Funktion ist ab Werk aus.

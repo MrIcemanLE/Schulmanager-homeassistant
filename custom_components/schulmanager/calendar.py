@@ -14,7 +14,6 @@ from homeassistant.util import dt as dt_util
 
 from .classbook import flatten_entries
 from .const import (
-    DOMAIN,
     OPT_ENABLE_SCHEDULE,
     OPT_SCHEDULE_HIDE_CANCELLED_NO_HIGHLIGHT,
     OPT_SCHEDULE_HIGHLIGHT,
@@ -23,7 +22,7 @@ from .coordinator import SchulmanagerCoordinator
 from .lesson_info import normalize_hour, student_group_ids
 from .privacy import get_logger
 from .sick_notes import source_label
-from .util import normalize_student_slug
+from .util import normalize_student_slug, person_device_info
 
 _LOGGER = get_logger(__name__)
 
@@ -86,6 +85,21 @@ async def async_setup_entry(
                     client, coord, sid, name, slug, schedule_highlight, hide_cancelled_no_highlight
                 )
             )
+
+    # Teachers only get their own timetable
+    if enable_schedule:
+        entities.extend(
+            ScheduleCalendar(
+                client,
+                coord,
+                teacher["id"],
+                teacher["name"],
+                normalize_student_slug(teacher["name"]),
+                schedule_highlight,
+                hide_cancelled_no_highlight,
+            )
+            for teacher in client.get_all_teachers()
+        )
 
     async_add_entities(entities)
 
@@ -292,15 +306,7 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -557,10 +563,7 @@ class ScheduleCalendar(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
         # German on purpose, see ExamCalendarBase
         self._attr_name = "Stundenplan"
         self._attr_icon = "mdi:calendar-school"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"student_{student_id}")},
-            name=student_name,
-        )
+        self._attr_device_info = person_device_info(student_id, student_name)
         self.highlight = highlight
         self.hide_cancelled_no_highlight = hide_cancelled_no_highlight
 

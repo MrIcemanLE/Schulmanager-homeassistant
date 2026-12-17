@@ -31,7 +31,7 @@ from .coordinator import SchulmanagerCoordinator
 from .lesson_info import extract_original_info, extract_primary_info, normalize_hour
 from .privacy import get_logger
 from .types import IntegrationData, ScheduleDayView
-from .util import normalize_student_slug, track_midnight
+from .util import normalize_student_slug, person_device_info, track_midnight
 
 _LOGGER = get_logger(__name__)
 
@@ -145,6 +145,25 @@ async def async_setup_entry(
         if data is not None and sid in data.get("classbook", {}):
             entities.append(ClassbookSensor(coord, sid, name))
 
+    # Teachers only get their own timetable
+    for teacher in [] if data is None else data.get("teachers", []):
+        tid = teacher["id"]
+        name = teacher["name"]
+        slug = normalize_student_slug(name)
+        entities.extend(
+            [
+                ScheduleSensor(client, coord, tid, name, slug, "today"),
+                ScheduleSensor(client, coord, tid, name, slug, "tomorrow"),
+                ScheduleChangesSensor(client, coord, tid, name, slug),
+                CurrentLessonSensor(client, coord, tid, name, slug),
+                WochenplanJsonSensor(client, coord, tid, name, slug),
+                SchoolDiagnosticSensor(
+                    coord, tid, name, slug, teacher.get("school_name"), teacher.get("school_id")
+                ),
+                SchoolIdDiagnosticSensor(coord, tid, name, slug, teacher.get("school_id")),
+            ]
+        )
+
     # Account-level data is only present if enabled and the school offers the module
     if data is not None and "letters_unread" in data:
         entities.append(UnreadLettersSensor(coord))
@@ -205,14 +224,7 @@ class ScheduleSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -651,14 +663,7 @@ class ScheduleChangesSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEn
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -784,14 +789,7 @@ class GradeSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -999,14 +997,7 @@ class OverallGradeSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntit
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1148,14 +1139,7 @@ class NextExamCountdownSensor(CoordinatorEntity[SchulmanagerCoordinator], Sensor
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1351,14 +1335,7 @@ class SchoolDiagnosticSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorE
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1414,14 +1391,7 @@ class SchoolIdDiagnosticSensor(CoordinatorEntity[SchulmanagerCoordinator], Senso
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1467,14 +1437,7 @@ class CurrentLessonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnti
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1692,12 +1655,7 @@ class WochenplanJsonSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEnt
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @property
     def available(self) -> bool:
@@ -1990,14 +1948,7 @@ class ClassbookSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     def _entry_types(self) -> list[dict[str, Any]] | None:
         data = cast(IntegrationData | None, self.coordinator.data)

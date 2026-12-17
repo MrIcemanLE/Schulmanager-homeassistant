@@ -94,7 +94,7 @@
     "error": {
       "invalid_auth": "Anmeldung fehlgeschlagen",
       "cannot_connect": "Verbindung fehlgeschlagen",
-      "no_students": "Keine Schüler in deinem Konto gefunden",
+      "no_students": "Keine Schüler oder Lehrkräfte in deinem Konto gefunden",
       "unknown": "Unbekannter Fehler",
       "invalid_code": "Der Code wurde nicht angenommen. Gib den aktuellen Code ein und versuche es erneut."
     },

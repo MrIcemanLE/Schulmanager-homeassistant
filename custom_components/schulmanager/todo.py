@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .coordinator import SchulmanagerCoordinator
 from .privacy import get_logger
-from .util import normalize_student_slug
+from .util import normalize_student_slug, person_device_info
 
 _LOGGER = get_logger(__name__)
 
@@ -229,14 +229,7 @@ class HomeworkTodoList(CoordinatorEntity[SchulmanagerCoordinator], TodoListEntit
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"student_{self.student_id}")},
-            name=self.student_name,
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
-        )
+        return person_device_info(self.student_id, self.student_name)
 
     @callback
     def _handle_coordinator_update(self) -> None:

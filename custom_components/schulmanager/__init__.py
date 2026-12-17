@@ -67,6 +67,7 @@ from .privacy import get_logger
 from .repairs import TWO_FACTOR_ISSUE, async_create_two_factor_issue, school_label
 from .schedule_export import SCHEMA_VERSION, STATUS_OK, STATUS_STALE
 from .todo import todo_status_store
+from .util import person_device_identifier, person_device_info
 
 _LOGGER = get_logger(__name__)
 
@@ -419,22 +420,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     _LOGGER.info("Service device created with ID: %s, identifiers: %s", service_device.id, service_device.identifiers)
 
-    # Student devices linked to the service device
-    students = client.get_all_students()
+    # Student and teacher devices linked to the service device
+    persons = [*client.get_all_students(), *client.get_all_teachers()]
 
-    for student in students:
+    for person in persons:
+        info = person_device_info(person["id"], person["name"])
         device_registry.async_get_or_create(
             config_entry_id=entry.entry_id,
-            identifiers={(DOMAIN, f"student_{student['id']}")},
-            name=student["name"],
-            manufacturer="Schulmanager Online",
-            model="Schüler",
-            suggested_area="Schule",
-            configuration_url="https://login.schulmanager-online.de/",
+            identifiers=info["identifiers"],
+            name=info["name"],
+            manufacturer=info["manufacturer"],
+            model=info["model"],
+            suggested_area=info["suggested_area"],
+            configuration_url=info["configuration_url"],
             via_device_id=service_device.id,
         )
 
-    _LOGGER.info("Created service device and %d student devices", len(students))
+    _LOGGER.info("Created service device and %d person devices", len(persons))
 
     # Unload must use the platforms loaded here: on an options reload,
     # entry.options already holds the new values.
@@ -458,9 +460,10 @@ async def async_remove_config_entry_device(
     """Allow removing a student device once the account no longer has the student."""
     if entry.state is not ConfigEntryState.LOADED:
         return False
+    client = entry.runtime_data["client"]
     current = {
-        f"student_{student['id']}"
-        for student in entry.runtime_data["client"].get_all_students()
+        person_device_identifier(person["id"])
+        for person in [*client.get_all_students(), *client.get_all_teachers()]
     }
     return not any(
         domain == DOMAIN and (ident in current or ident.startswith("service_"))

@@ -151,7 +151,7 @@ def _add_person(record: Mapping[str, Any], name_placeholder: str) -> None:
 
 
 def register_account(user: Mapping[str, Any]) -> None:
-    """Register the parent/student identifiers of a login response's user object."""
+    """Register the parent/student/teacher identifiers of a login response's user object."""
     students = sorted(
         (record for record in _student_records(user) if record.get("id") is not None),
         key=lambda record: int(record["id"]),
@@ -161,6 +161,12 @@ def register_account(user: Mapping[str, Any]) -> None:
         _add_person(record, f"<Kind {number}>")
         _registry.add(record["id"], f"<Kind {number} ID>")
 
+    # The abbreviation is left out: short codes would also hit subjects and rooms
+    for record in user.get("associatedTeachers") or []:
+        if isinstance(record, Mapping):
+            _add_person(record, "<Lehrkraft>")
+            _registry.add(record.get("id"), "<Lehrkraft-ID>")
+
     own_id = user.get("id")
     is_student_login = any(
         own_id is not None and str(own_id) == str(record.get("id"))
@@ -168,7 +174,9 @@ def register_account(user: Mapping[str, Any]) -> None:
     )
     if not is_student_login:
         _add_person(user, "<Elternteil>")
-        _registry.add(own_id, "<Eltern-ID>")
+        _registry.add(
+            own_id, "<Eltern-ID>" if user.get("associatedParents") else "<Konto-ID>"
+        )
     _registry.add(user.get("email"), "<E-Mail>")
     _registry.add(user.get("username"), "<Benutzername>")
 

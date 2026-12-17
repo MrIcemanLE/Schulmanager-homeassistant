@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from .lesson_info import normalize_hour
+from .util import is_teacher_key
 
 SCHEMA_VERSION = 1
 
@@ -313,6 +314,7 @@ def export_student_schedule(
         "student_id": str(student.get("id")),
         "name": student.get("name") or "",
         "school": student.get("school_name") or "",
+        "role": "teacher" if is_teacher_key(str(student.get("id"))) else "student",
     }
     if not payload or not payload.get("fetched_at"):
         return {

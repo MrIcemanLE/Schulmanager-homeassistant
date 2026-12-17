@@ -55,6 +55,7 @@ async def async_get_config_entry_diagnostics(
             "has_token": client.has_token() if client else False,
             "has_bundle_version": client.has_bundle_version() if client else False,
             "student_count": len(client.get_all_students()) if client else 0,
+            "teacher_count": len(client.get_all_teachers()) if client else 0,
         },
     }
 

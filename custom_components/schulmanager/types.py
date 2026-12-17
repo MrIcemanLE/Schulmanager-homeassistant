@@ -123,3 +123,6 @@ class IntegrationData(_IntegrationDataBase, total=False):
     classbook: dict[str, list[dict[str, Any]]]
     # student_id -> sick notes (see sick_notes.py), newest first
     sick_notes: dict[str, list[dict[str, Any]]]
+    # Teachers of the account; only their own timetable is fetched, keyed by
+    # their id ("teacher_<id>") in "schedule"
+    teachers: list[dict[str, Any]]

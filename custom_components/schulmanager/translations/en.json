@@ -94,7 +94,7 @@
     "error": {
       "invalid_auth": "Invalid authentication",
       "cannot_connect": "Unable to connect",
-      "no_students": "No students found in your account",
+      "no_students": "No students or teachers found in your account",
       "unknown": "Unknown error",
       "invalid_code": "The code was not accepted. Enter the current code and try again."
     },

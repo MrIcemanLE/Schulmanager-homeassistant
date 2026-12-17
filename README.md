@@ -13,6 +13,7 @@ Bringt Stundenplan, Arbeiten, Hausaufgaben und Noten aus Schulmanager Online dir
 - **🔔 Ereignisse** – Bei neuen Hausaufgaben oder Noten
 - **✉️ Elternbriefe & Nachrichten** – Anzahl ungelesener Elternbriefe und Messenger-Nachrichten (ohne etwas als gelesen zu markieren)
 - **🤒 Krankmeldungen** *(Beta)* – Ob ein Kind heute krankgemeldet ist, als Binärsensor und Kalender (ab Werk aus)
+- **👩‍🏫 Lehrkräfte** *(Beta)* – Mit einem Lehrerkonto: eigener Stundenplan mit Vertretungen als Kalender und Sensoren, dazu ungelesene Nachrichten
 - **🏫 Multi-School Support** – Automatische Verwaltung bei Kindern an mehreren Schulen
 
 ## 🔧 Installation
@@ -246,6 +247,8 @@ response_variable: stundenplan
 
 Pro Kind enthält die Antwort einen `status` (`ok`, `stale` = letzter Abruf fehlgeschlagen, ältere Daten, `unavailable` = noch keine Daten), den abgerufenen Zeitraum, die Stundenzeiten und für jeden Tag die Stunden mit Fach, Kurs bzw. Gruppe, Lehrkräften, Räumen und Änderungen. Liefert die Schule mehrere Kurse in derselben Stunde, erscheint jeder Kurs einzeln.
 
+Lehrkräfte stehen mit in der Liste. Das Feld `role` sagt, wessen Stundenplan es ist (`student` oder `teacher`, ab 0.16.0b2). `student_id` lautet bei Lehrkräften `teacher_<id>`.
+
 Neben Fachkürzel (`subject`) und Fachname (`subject_full`) enthält jede Stunde die Bezeichnung, die die Schule für den Kurs vergibt (`subject_label`, z. B. „WU Klettern“ statt „Sport (mw)“). Ohne Bezeichnung ist das Feld leer. Dieselbe Angabe steht im Attribut `raw` der Stundenplan-Sensoren, in den Stundenplanänderungen und als `current_subject_label` im Sensor „Aktuelle Stunde“.
 
 Sobald sich der Stundenplan eines Kindes ändert, löst die Integration das Ereignis `schulmanager_schedule_updated` aus (mit `config_entry_id` und `student_ids`).
@@ -361,6 +364,21 @@ conditions:
 > **Hinweis zur Entschuldigung:** Schulen können in Schulmanager einstellen, Online-Krankmeldungen automatisch zu entschuldigen. Ob `excused` dann sofort `true` ist, konnte ich nicht prüfen (an der Testschule ist die Einstellung aus). Bitte melden, falls `unexcused_count` bei dir dauerhaft hochzählt.
 
 > **Datenschutz:** Krankmeldungen sind Gesundheitsdaten und für alle Benutzer deiner Home-Assistant-Installation sichtbar. Der Kommentar, den Eltern zur Krankmeldung schreiben können, wird bewusst nicht übernommen. Der Zustand des Binärsensors und seine Attribute außer `notes` landen wie bei jeder Entität in der Verlaufsdatenbank.
+
+## 👩‍🏫 Lehrkräfte (Beta)
+
+Ab Version 0.16.0b2 lässt sich die Integration auch mit einem Lehrerkonto einrichten. Die Lehrkraft erscheint als eigenes Gerät (Modell „Lehrkraft“) und bekommt ihren eigenen Stundenplan, so wie ihn die Web-App unter **Stundenplan** zeigt, mit Vertretungen, Entfall und Raumänderungen:
+
+- `calendar.<lehrkraft>_stundenplan`
+- `sensor.<lehrkraft>_aktuelle_stunde`
+- `sensor.<lehrkraft>_stundenplan_heute` und `sensor.<lehrkraft>_stundenplan_morgen`
+- `sensor.<lehrkraft>_stundenplan_anderungen`
+- `sensor.<lehrkraft>_wochenplan_json` (für die Stundenplan Card)
+- die Diagnose-Sensoren „Schule“ und „Schul-ID“
+
+Die Anzahl ungelesener Messenger-Nachrichten kommt wie bei Eltern über den Sensor am Gerät „Schulmanager Online“. Hausaufgaben, Noten, Arbeiten, Klassenbuch und Krankmeldungen gehören zu einem Schüler und gibt es für Lehrkräfte nicht. Ist dasselbe Konto zugleich Elternkonto, erscheinen Kinder und Lehrkraft nebeneinander. Krankmeldungen fragt die Integration auch dann nur für die eigenen Kinder ab.
+
+> **Beta:** Ich habe kein Lehrerkonto und habe die Abfrage aus der Web-App übernommen. Erprobt wird sie gerade mit einem Lehrer (#32). Wenn Stunden fehlen oder falsch angezeigt werden, hilft ein Issue mit den Debug-Dateien (siehe [Fehlersuche](#-fehlersuche)).
 
 ## ❓ Häufige Fragen
 
