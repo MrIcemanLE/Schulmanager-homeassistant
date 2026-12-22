@@ -24,7 +24,7 @@ Bringt Stundenplan, Arbeiten, Hausaufgaben und Noten aus Schulmanager Online dir
 3. In HACS nach „Schulmanager Online“ suchen und herunterladen
 4. Home Assistant neu starten
 
-Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0; Version 0.14.x läuft ab Home Assistant 2024.11).
+Voraussetzung: Home Assistant 2026.5 oder neuer (ab 0.16.0b3; Version 0.15.x läuft ab Home Assistant 2025.12).
 
 ### Manuelle Installation
 1. Dateien aus `custom_components/schulmanager` nach `<config>/custom_components/schulmanager/` kopieren
@@ -37,6 +37,7 @@ Voraussetzung: Home Assistant 2025.12 oder neuer (ab 0.15.0; Version 0.14.x läu
    - "Schulmanager Online" auswählen
    - Zugangsdaten (E-Mail + Passwort) eingeben
    - Ist für das Schulmanager-Konto die Zwei-Faktor-Anmeldung aktiv, fragt Home Assistant danach einmal nach dem Code aus der Authenticator-App oder der E-Mail (ab v0.13.0)
+   - Danach fragt Home Assistant je Kind nach zusätzlichen Kalendern (freiwillig, siehe [Zusätzliche Kalender](#-zusätzliche-kalender-beta)). Felder leer lassen zum Überspringen (ab v0.16.0b3)
 
 2. **Multi-School Accounts**
    - Bei Kindern an mehreren Schulen werden automatisch alle Kinder eingebunden
@@ -333,6 +334,21 @@ cards:
       - sensor.schueler_beispiel_noten_gesamt
       - sensor.schueler_beispiel_tage_bis_nachste_arbeit
 ```
+
+## 📆 Zusätzliche Kalender (Beta)
+
+Ab Version 0.16.0b3 lassen sich pro Kind zwei eigene Kalender hinterlegen, deren Termine zusätzlich zu denen der Schule erscheinen:
+
+- **Eigene Schultermine** erscheinen im Kalender „Schultermine“ des Kindes.
+- **Eigene Arbeiten** erscheinen im Kalender „Arbeiten“ und zählen bei **Tage bis nächste Arbeit** mit. Jeder Termin in diesem Kalender gilt als Arbeit. Ein Titel wie „Mathe: Bruchrechnen“ wird in Fach und Thema zerlegt.
+
+Einstellen bei der Einrichtung oder später unter Einstellungen → Geräte & Dienste → Schulmanager Online → **Konfigurieren** → **Zusätzliche Kalender**. Beide Felder sind freiwillig; ein geleertes Feld entfernt den Kalender wieder.
+
+Es geht jeder Kalender, den Home Assistant kennt, zum Beispiel ein [lokaler Kalender](https://www.home-assistant.io/integrations/local_calendar/), ein Google-Kalender oder CalDAV. Die Integration liest diese Kalender nur: Termine legst du im gewählten Kalender an und änderst sie dort. Änderungen erscheinen ohne Abruf beim Schulmanager. Die Kalender der Integration selbst stehen nicht zur Auswahl.
+
+In den Attributen von **Tage bis nächste Arbeit** tragen eigene Arbeiten `type: Eigene Arbeit` und `own: true`, Arbeiten aus dem Schulmanager `own: false`.
+
+> **Hinweis:** Berücksichtigt werden Termine im Zeitraum von **Tage in der Vergangenheit** bis **Tage in der Zukunft**.
 
 ## 🤒 Krankmeldungen (Beta)
 

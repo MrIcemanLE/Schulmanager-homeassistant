@@ -46,6 +46,8 @@ OPT_SCHEDULE_HIGHLIGHT: Final = "schedule_highlight"  # Use emoji highlighting i
 OPT_SCHEDULE_HIDE_CANCELLED_NO_HIGHLIGHT: Final = (
     "schedule_hide_cancelled_no_highlight"
 )  # Hide cancellations when highlight is off
+# {student_id: {"school_events"|"exams": calendar entity_id}}, read only
+OPT_SOURCE_CALENDARS: Final = "source_calendars"
 
 # Defaults
 DEFAULT_AUTO_UPDATE_INTERVAL: Final = 1  # hours, fixed (not user-configurable)

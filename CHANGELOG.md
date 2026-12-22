@@ -1,5 +1,26 @@
 # Schulmanager Integration – Changelog
 
+## 0.16.0b3 (2026-12-22) – Beta
+
+> ⚠️ **Ab dieser Beta ist Home Assistant 2026.5 oder neuer nötig.** Mit älteren Versionen bleib bei 0.15.1.
+
+**Kurz gesagt:** Neu: Pro Kind lassen sich eigene Kalender für zusätzliche Schultermine und Arbeiten hinterlegen. Enthält außerdem die Krankmeldungen aus 0.16.0b1 und den Lehrerzugang aus 0.16.0b2.
+
+### ✨ Neu
+
+- **Zusätzliche Kalender (Danke an @GitMensch, Issues #29 und #30):**
+  - Pro Kind lassen sich zwei Kalender hinterlegen: einer für **eigene Schultermine** und einer für **eigene Arbeiten**. Ihre Termine erscheinen zusätzlich zu denen der Schule in den Kalendern „Schultermine“ und „Arbeiten“ des Kindes.
+  - Eigene Arbeiten zählen bei **Tage bis nächste Arbeit** mit. Ein Titel wie „Mathe: Bruchrechnen“ wird in Fach und Thema zerlegt.
+  - Einstellen bei der Einrichtung oder später unter **Konfigurieren** → **Zusätzliche Kalender**. Es geht jeder Kalender, den Home Assistant kennt, zum Beispiel ein lokaler Kalender, Google oder CalDAV. Die Integration liest diese Kalender nur.
+  - Die Funktion ist eine Beta. Rückmeldungen gern im Issue #30.
+
+### 🔧 Geändert
+
+- **Konfigurieren** öffnet jetzt ein Menü: **Allgemeine Einstellungen** (die bisherigen Optionen) und **Zusätzliche Kalender**.
+- **Tage bis nächste Arbeit:** Jede Arbeit in `upcoming_exams` hat das neue Feld `own` (`true` für eigene Arbeiten). `upcoming_exams` ist jetzt immer vorhanden, auch als leere Liste.
+
+---
+
 ## 0.16.0b2 (2026-12-18) – Beta
 
 **Kurz gesagt:** Neu: Die Integration lässt sich jetzt auch mit einem Lehrerkonto einrichten und zeigt den eigenen Stundenplan mit Vertretungen. Enthält außerdem die Krankmeldungen aus 0.16.0b1.

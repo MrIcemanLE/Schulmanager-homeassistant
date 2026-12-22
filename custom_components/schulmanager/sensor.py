@@ -30,6 +30,7 @@ from .const import DOMAIN, OPT_SCHEDULE_HIGHLIGHT, VERSION
 from .coordinator import SchulmanagerCoordinator
 from .lesson_info import extract_original_info, extract_primary_info, normalize_hour
 from .privacy import get_logger
+from .source_calendars import KIND_EXAMS, SourceCalendars, SourceEvent
 from .types import IntegrationData, ScheduleDayView
 from .util import normalize_student_slug, person_device_info, track_midnight
 
@@ -130,7 +131,11 @@ async def async_setup_entry(
         entities.append(OverallGradeSensor(client, coord, sid, name, slug))
 
         # Add days until next exam sensor
-        entities.append(NextExamCountdownSensor(client, coord, sid, name, slug))
+        entities.append(
+            NextExamCountdownSensor(
+                client, coord, sid, name, slug, runtime.get("source_calendars")
+            )
+        )
 
         # Add school diagnostic sensors (which school the student belongs to)
         school_name = st.get("school_name")  # May be None for single-school accounts
@@ -1121,10 +1126,12 @@ class NextExamCountdownSensor(CoordinatorEntity[SchulmanagerCoordinator], Sensor
         student_id: str,
         student_name: str,
         slug: str,
+        sources: SourceCalendars | None = None,
     ) -> None:
         """Initialize the next exam countdown sensor."""
         super().__init__(coordinator)
         self.client = client
+        self._sources = sources
         self.student_id = student_id
         self.student_name = student_name
         # Stable unique ID, scoped to this config entry so the same student
@@ -1144,159 +1151,98 @@ class NextExamCountdownSensor(CoordinatorEntity[SchulmanagerCoordinator], Sensor
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        return super().available and self.coordinator.has_student_data("exams", self.student_id)
+        if not super().available:
+            return False
+        return self.coordinator.has_student_data("exams", self.student_id) or (
+            self._sources is not None and self._sources.has_source(self.student_id, KIND_EXAMS)
+        )
 
     async def async_added_to_hass(self) -> None:
         """Count down at midnight."""
         await super().async_added_to_hass()
         self.async_on_remove(track_midnight(self))
 
+    def _upcoming_exams(self) -> list[dict[str, Any]]:
+        """Return the exams from today on, school and own ones, sorted by date."""
+        integ = cast(IntegrationData | None, self.coordinator.data)
+        items: list[dict[str, Any]] = (
+            [] if integ is None else integ.get("exams", {}).get(self.student_id) or []
+        )
+        now = dt_util.now().date()
+        upcoming: list[dict[str, Any]] = []
+
+        for exam in items:
+            # Only consider regular exams; exclude school-wide events
+            if exam.get("_isCalendarEvent"):
+                continue
+            exam_date = _parse_exam_day(exam.get("date"))
+            if exam_date is None or exam_date < now:
+                continue
+            subject = exam.get("subject") or {}
+            upcoming.append(
+                {
+                    "date": exam_date.isoformat(),
+                    "days_from_now": (exam_date - now).days,
+                    "subject": subject.get("name", "Unbekanntes Fach"),
+                    "subject_abbr": subject.get("abbreviation", ""),
+                    "type": (exam.get("type") or {}).get("name", "Prüfung"),
+                    "comment": exam.get("comment", ""),
+                    "own": False,
+                }
+            )
+
+        for event in self._own_exams():
+            exam_date = event.start_date
+            if exam_date < now:
+                continue
+            subject_name, topic = event.subject_and_topic()
+            upcoming.append(
+                {
+                    "date": exam_date.isoformat(),
+                    "days_from_now": (exam_date - now).days,
+                    "subject": subject_name,
+                    "subject_abbr": "",
+                    "type": "Eigene Arbeit",
+                    "comment": topic,
+                    "own": True,
+                }
+            )
+
+        # Stable, so on equal dates school exams stay first and in API order
+        upcoming.sort(key=lambda exam: exam["date"])
+        return upcoming
+
+    def _own_exams(self) -> tuple[SourceEvent, ...]:
+        if self._sources is None:
+            return ()
+        return self._sources.events(self.student_id, KIND_EXAMS)
+
     @property
     def native_value(self) -> StateType:
         """Return days until next exam."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        items: list[dict[str, Any]] = (
-            []
-            if integ is None
-            else cast(
-                list[dict[str, Any]],
-                integ.get("exams", {}).get(self.student_id, []) or [],
-            )
-        )
-        # Only consider regular exams; exclude school-wide events
-        items = [exam for exam in items if not exam.get("_isCalendarEvent")]
-        if not items:
-            return None
-
-        # Get current date
-        now = dt_util.now().date()
-
-        # Find the next upcoming exam
-        next_exam_date = None
-        for exam in items:
-            exam_date = exam.get("date")
-            if not exam_date:
-                continue
-
-            try:
-                # Parse the date (should be YYYY-MM-DD format)
-                if "T" in exam_date:
-                    exam_date_obj = datetime.fromisoformat(exam_date).date()
-                else:
-                    exam_date_obj = datetime.fromisoformat(exam_date).date()
-
-                # Only consider future exams
-                if exam_date_obj >= now:
-                    if next_exam_date is None or exam_date_obj < next_exam_date:
-                        next_exam_date = exam_date_obj
-
-            except (ValueError, TypeError):
-                try:
-                    exam_date_obj = datetime.strptime(exam_date, "%Y-%m-%d").date()
-                    if exam_date_obj >= now:
-                        if next_exam_date is None or exam_date_obj < next_exam_date:
-                            next_exam_date = exam_date_obj
-                except (ValueError, TypeError):
-                    continue
-
-        # Calculate days until next exam
-        if next_exam_date:
-            return (next_exam_date - now).days
-
+        if upcoming := self._upcoming_exams():
+            return cast(int, upcoming[0]["days_from_now"])
         return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return additional exam information."""
-        integ = cast(IntegrationData | None, self.coordinator.data)
-        items: list[dict[str, Any]] = (
-            []
-            if integ is None
-            else cast(
-                list[dict[str, Any]],
-                integ.get("exams", {}).get(self.student_id, []) or [],
-            )
-        )
-        # Only consider regular exams; exclude school-wide events
-        items = [exam for exam in items if not exam.get("_isCalendarEvent")]
-        if not items:
-            return {
-                "next_exam": None,
-                "total_upcoming_exams": 0,
-            }
-
-        # Get current date
-        now = dt_util.now().date()
-
-        # Find next exam and collect upcoming exams
-        next_exam = None
-        next_exam_date = None
-        upcoming_exams = []
-
-        for exam in items:
-            exam_date = exam.get("date")
-            if not exam_date:
-                continue
-
-            try:
-                # Parse the date
-                if "T" in exam_date:
-                    exam_date_obj = datetime.fromisoformat(exam_date).date()
-                else:
-                    exam_date_obj = datetime.fromisoformat(exam_date).date()
-
-                # Only consider future exams
-                if exam_date_obj >= now:
-                    # Add to upcoming list
-                    exam_info = {
-                        "date": exam_date_obj.isoformat(),
-                        "days_from_now": (exam_date_obj - now).days,
-                        "subject": exam.get("subject", {}).get(
-                            "name", "Unbekanntes Fach"
-                        ),
-                        "subject_abbr": exam.get("subject", {}).get("abbreviation", ""),
-                        "type": exam.get("type", {}).get("name", "Prüfung"),
-                        "comment": exam.get("comment", ""),
-                    }
-                    upcoming_exams.append(exam_info)
-
-                    # Check if this is the next exam
-                    if next_exam_date is None or exam_date_obj < next_exam_date:
-                        next_exam_date = exam_date_obj
-                        next_exam = exam_info
-
-            except (ValueError, TypeError):
-                try:
-                    exam_date_obj = datetime.strptime(exam_date, "%Y-%m-%d").date()
-                    if exam_date_obj >= now:
-                        exam_info = {
-                            "date": exam_date_obj.isoformat(),
-                            "days_from_now": (exam_date_obj - now).days,
-                            "subject": exam.get("subject", {}).get(
-                                "name", "Unbekanntes Fach"
-                            ),
-                            "subject_abbr": exam.get("subject", {}).get(
-                                "abbreviation", ""
-                            ),
-                            "type": exam.get("type", {}).get("name", "Prüfung"),
-                            "comment": exam.get("comment", ""),
-                        }
-                        upcoming_exams.append(exam_info)
-
-                        if next_exam_date is None or exam_date_obj < next_exam_date:
-                            next_exam_date = exam_date_obj
-                            next_exam = exam_info
-                except (ValueError, TypeError):
-                    continue
-
-        # Sort upcoming exams by date
-        upcoming_exams.sort(key=lambda x: x["date"])
-
+        upcoming = self._upcoming_exams()
         return {
-            "next_exam": next_exam,
-            "total_upcoming_exams": len(upcoming_exams),
-            "upcoming_exams": upcoming_exams[:5],  # Show next 5 exams
+            "next_exam": upcoming[0] if upcoming else None,
+            "total_upcoming_exams": len(upcoming),
+            "upcoming_exams": upcoming[:5],  # Show next 5 exams
         }
+
+
+def _parse_exam_day(value: Any) -> date | None:
+    """Return the day of an exam date like 2026-11-03 or 2026-11-03T08:00:00."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).date()
+    except (ValueError, TypeError):
+        return None
 
 
 class SchoolDiagnosticSensor(CoordinatorEntity[SchulmanagerCoordinator], SensorEntity):

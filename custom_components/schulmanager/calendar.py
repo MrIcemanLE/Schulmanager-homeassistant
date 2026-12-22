@@ -22,6 +22,7 @@ from .coordinator import SchulmanagerCoordinator
 from .lesson_info import normalize_hour, student_group_ids
 from .privacy import get_logger
 from .sick_notes import source_label
+from .source_calendars import KIND_EXAMS, KIND_SCHOOL_EVENTS, SourceCalendars
 from .util import normalize_student_slug, person_device_info
 
 _LOGGER = get_logger(__name__)
@@ -46,6 +47,7 @@ async def async_setup_entry(
         )
         return
     entities: list[CalendarEntity] = []
+    sources: SourceCalendars | None = runtime.get("source_calendars")
 
     opts = dict(entry.options or {})
     enable_schedule = bool(opts.get(OPT_ENABLE_SCHEDULE, True))
@@ -71,8 +73,8 @@ async def async_setup_entry(
             continue
         slug = normalize_student_slug(name)
         # Exams calendars
-        entities.append(ExamsCalendar(client, coord, sid, name, slug))
-        entities.append(SchoolEventsCalendar(client, coord, sid, name, slug))
+        entities.append(ExamsCalendar(client, coord, sid, name, slug, sources))
+        entities.append(SchoolEventsCalendar(client, coord, sid, name, slug, sources))
         # Only present if enabled and the school offers the module
         if sid in (coord.data or {}).get("classbook", {}):
             entities.append(ClassbookCalendar(client, coord, sid, name, slug))
@@ -110,6 +112,8 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
     _attr_has_entity_name = True
     # Exam data of the student; a failed fetch leaves it out
     _data_key = "exams"
+    # Kind of the read-only source calendar whose events are added
+    _source_kind: str | None = None
 
     def __init__(
         self,
@@ -121,10 +125,12 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
         unique_suffix: str,
         name_suffix: str,
         icon: str,
+        sources: SourceCalendars | None = None,
     ) -> None:
         """Initialize the calendar entity."""
         super().__init__(coordinator)
         self.hub = client
+        self._sources = sources
         self.student_id = student_id
         self.student_name = student_name
         # Stable unique ID, scoped to this config entry so the same student
@@ -211,16 +217,33 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
             if end_time >= now and (next_exam is None or start_time < next_exam[0]):
                 next_exam = (start_time, end_time, exam)
 
-        if next_exam is None:
+        candidates = [
+            event for event in self._source_events() if event.end_datetime_local >= now
+        ]
+        if next_exam is not None:
+            start_time, end_time, exam = next_exam
+            # First, so it wins over an own event with the same start
+            candidates.insert(
+                0,
+                CalendarEvent(
+                    start=start_time,
+                    end=end_time,
+                    summary=self._generate_exam_summary(exam),
+                    description=self._generate_exam_description(exam),
+                ),
+            )
+        if not candidates:
             return None
+        return min(candidates, key=lambda event: event.start_datetime_local)
 
-        start_time, end_time, exam = next_exam
-        return CalendarEvent(
-            start=start_time,
-            end=end_time,
-            summary=self._generate_exam_summary(exam),
-            description=self._generate_exam_description(exam),
-        )
+    def _source_events(self) -> list[CalendarEvent]:
+        """Return the events of the student's source calendar for this calendar."""
+        if self._sources is None or self._source_kind is None:
+            return []
+        return [
+            event.as_calendar_event()
+            for event in self._sources.events(self.student_id, self._source_kind)
+        ]
 
     async def async_get_events(
         self,
@@ -256,7 +279,13 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
                 )
             )
 
-        out.sort(key=lambda event: event.start)
+        out.extend(
+            event
+            for event in self._source_events()
+            if event.end_datetime_local > start_date
+            and event.start_datetime_local < end_date
+        )
+        out.sort(key=lambda event: event.start_datetime_local)
 
         return out
 
@@ -311,13 +340,22 @@ class ExamCalendarBase(CoordinatorEntity[SchulmanagerCoordinator], CalendarEntit
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        return super().available and self.coordinator.has_student_data(
-            self._data_key, self.student_id
+        if not super().available:
+            return False
+        if self.coordinator.has_student_data(self._data_key, self.student_id):
+            return True
+        # Own events still show while the school's data is missing
+        return (
+            self._sources is not None
+            and self._source_kind is not None
+            and self._sources.has_source(self.student_id, self._source_kind)
         )
 
 
 class ExamsCalendar(ExamCalendarBase):
     """Calendar entity for student exams."""
+
+    _source_kind = KIND_EXAMS
 
     def __init__(
         self,
@@ -326,6 +364,7 @@ class ExamsCalendar(ExamCalendarBase):
         student_id: str,
         student_name: str,
         slug: str,
+        sources: SourceCalendars | None = None,
     ) -> None:
         """Initialize the calendar entity."""
         super().__init__(
@@ -337,6 +376,7 @@ class ExamsCalendar(ExamCalendarBase):
             unique_suffix="exams",
             name_suffix="Arbeiten",
             icon="mdi:book-education",
+            sources=sources,
         )
 
     def _matches_exam(self, exam: dict[str, Any]) -> bool:
@@ -347,6 +387,8 @@ class ExamsCalendar(ExamCalendarBase):
 class SchoolEventsCalendar(ExamCalendarBase):
     """Calendar entity for school-wide events."""
 
+    _source_kind = KIND_SCHOOL_EVENTS
+
     def __init__(
         self,
         client: Any,
@@ -354,6 +396,7 @@ class SchoolEventsCalendar(ExamCalendarBase):
         student_id: str,
         student_name: str,
         slug: str,
+        sources: SourceCalendars | None = None,
     ) -> None:
         """Initialize the calendar entity."""
         super().__init__(
@@ -365,6 +408,7 @@ class SchoolEventsCalendar(ExamCalendarBase):
             unique_suffix="school_events",
             name_suffix="Schultermine",
             icon="mdi:calendar-star",
+            sources=sources,
         )
 
     def _matches_exam(self, exam: dict[str, Any]) -> bool:

@@ -89,6 +89,18 @@
         "data_description": {
           "code": "Der aktuelle Code, meist 6 Ziffern."
         }
+      },
+      "calendars": {
+        "title": "Zusätzliche Kalender für {student}",
+        "description": "Freiwillig: Termine aus diesen Kalendern erscheinen zusätzlich zu denen der Schule in den Kalendern „Schultermine“ und „Arbeiten“ von {student}. Es geht jeder Kalender, den Home Assistant kennt, zum Beispiel ein lokaler Kalender. Die Integration liest sie nur. Leer lassen zum Überspringen; Kalender lassen sich später unter „Konfigurieren“ hinzufügen.",
+        "data": {
+          "school_events_calendar": "Eigene Schultermine",
+          "exams_calendar": "Eigene Arbeiten"
+        },
+        "data_description": {
+          "school_events_calendar": "Erscheinen im Kalender „Schultermine“.",
+          "exams_calendar": "Jeder Termin zählt als Arbeit: Er erscheint im Kalender „Arbeiten“ und zählt bei den Tagen bis zur nächsten Arbeit mit. Ein Titel wie „Mathe: Bruchrechnen“ wird in Fach und Thema zerlegt."
+        }
       }
     },
     "error": {
@@ -116,6 +128,13 @@
     "step": {
       "init": {
         "title": "Schulmanager Optionen",
+        "menu_options": {
+          "general": "Allgemeine Einstellungen",
+          "source_calendars": "Zusätzliche Kalender"
+        }
+      },
+      "general": {
+        "title": "Allgemeine Einstellungen",
         "data": {
           "enable_homework": "Hausaufgaben abrufen",
           "enable_schedule": "Stundenplan abrufen",
@@ -138,7 +157,23 @@
           "enable_classbook": "Kalender, Zähler und ein Ereignis mit Logbucheintrag bei neuen Einträgen. Die Texte können sensibel sein und sind für alle Home-Assistant-Benutzer sichtbar.",
           "enable_sick_notes": "Krank heute (an, solange eine Krankmeldung den heutigen Tag abdeckt), ein Kalender und die letzten Krankmeldungen als Attribute. Gesundheitsdaten, sichtbar für alle Home-Assistant-Benutzer. Der Zeitraum richtet sich nach „Tage in der Vergangenheit“."
         }
+      },
+      "calendars": {
+        "title": "Zusätzliche Kalender für {student}",
+        "description": "Termine aus diesen Kalendern erscheinen zusätzlich zu denen der Schule in den Kalendern „Schultermine“ und „Arbeiten“ von {student}. Es geht jeder Kalender, den Home Assistant kennt, zum Beispiel ein lokaler Kalender. Die Integration liest sie nur; Termine legst du im gewählten Kalender selbst an und änderst sie dort. Ein leeres Feld bedeutet: kein Kalender.",
+        "data": {
+          "school_events_calendar": "Eigene Schultermine",
+          "exams_calendar": "Eigene Arbeiten"
+        },
+        "data_description": {
+          "school_events_calendar": "Erscheinen im Kalender „Schultermine“.",
+          "exams_calendar": "Jeder Termin zählt als Arbeit: Er erscheint im Kalender „Arbeiten“ und zählt bei den Tagen bis zur nächsten Arbeit mit. Ein Titel wie „Mathe: Bruchrechnen“ wird in Fach und Thema zerlegt."
+        }
       }
+    },
+    "abort": {
+      "not_loaded": "Die Integration ist nicht geladen. Warte, bis sie gestartet ist, und versuche es dann erneut.",
+      "no_students_loaded": "Für dieses Konto gibt es keine Schüler, daher lassen sich keine Kalender hinzufügen."
     }
   },
   "issues": {

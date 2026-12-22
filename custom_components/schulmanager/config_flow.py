@@ -10,12 +10,14 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     ConfigEntry,
+    ConfigEntryBaseFlow,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.core import callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .api_client import (
     SchulmanagerAuthError,
@@ -44,11 +46,19 @@ from .const import (
     OPT_SCHEDULE_HIDE_CANCELLED_NO_HIGHLIGHT,
     OPT_SCHEDULE_HIGHLIGHT,
     OPT_SCHEDULE_WEEKS,
+    OPT_SOURCE_CALENDARS,
 )
 from .privacy import get_logger
 from .repairs import CODE_SCHEMA, CONF_CODE, school_label
+from .source_calendars import KIND_EXAMS, KIND_SCHOOL_EVENTS
 
 _LOGGER = get_logger(__name__)
+
+# Form field per source calendar kind; the field names stay fixed for translations
+SOURCE_CALENDAR_FIELDS = {
+    KIND_SCHOOL_EVENTS: "school_events_calendar",
+    KIND_EXAMS: "exams_calendar",
+}
 
 USER_SCHEMA = vol.Schema(
     {
@@ -58,7 +68,81 @@ USER_SCHEMA = vol.Schema(
 )
 
 
-class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
+class SourceCalendarSteps(ConfigEntryBaseFlow):
+    """Step asking for the source calendars of one student after the other."""
+
+    # Students still to ask about, and the answers so far
+    _pending_students: list[dict[str, Any]] | None = None
+    _source_calendars: dict[str, dict[str, str]]
+    _stored_calendars: Mapping[str, Mapping[str, str]]
+
+    def _async_start_calendars(
+        self,
+        students: list[dict[str, Any]],
+        stored: Mapping[str, Mapping[str, str]],
+    ) -> None:
+        self._pending_students = [s for s in students if s.get("id") and s.get("name")]
+        self._source_calendars = {}
+        self._stored_calendars = stored
+
+    async def _async_finish_calendars(
+        self, source_calendars: dict[str, dict[str, str]]
+    ) -> ConfigFlowResult:
+        raise NotImplementedError
+
+    async def async_step_calendars(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the source calendars of the next student."""
+        assert self._pending_students is not None
+        if user_input is not None:
+            student_id = str(self._pending_students.pop(0)["id"])
+            selected = {
+                kind: user_input[field]
+                for kind, field in SOURCE_CALENDAR_FIELDS.items()
+                if user_input.get(field)
+            }
+            # Students without a selection are left out, as are removed students
+            if selected:
+                self._source_calendars[student_id] = selected
+        if not self._pending_students:
+            return await self._async_finish_calendars(self._source_calendars)
+
+        student = self._pending_students[0]
+        stored = self._stored_calendars.get(str(student["id"]), {})
+        selector = EntitySelector(
+            EntitySelectorConfig(
+                domain="calendar", exclude_entities=self._own_calendars()
+            )
+        )
+        schema = vol.Schema(
+            {vol.Optional(field): selector for field in SOURCE_CALENDAR_FIELDS.values()}
+        )
+        return self.async_show_form(
+            step_id="calendars",
+            # Suggested, not default: a default would refill a cleared selector
+            data_schema=self.add_suggested_values_to_schema(
+                schema,
+                {
+                    field: stored[kind]
+                    for kind, field in SOURCE_CALENDAR_FIELDS.items()
+                    if kind in stored
+                },
+            ),
+            description_placeholders={"student": student["name"]},
+            last_step=len(self._pending_students) == 1,
+        )
+
+    def _own_calendars(self) -> list[str]:
+        """Return the calendars of this integration; they cannot be a source."""
+        return [
+            entity.entity_id
+            for entity in er.async_get(self.hass).entities.values()
+            if entity.platform == DOMAIN and entity.domain == "calendar"
+        ]
+
+
+class SchulmanagerConfigFlow(SourceCalendarSteps, ConfigFlow, domain=DOMAIN):
     """Config flow for the Schulmanager integration."""
 
     # Must match the highest version handled by async_migrate_entry in
@@ -71,6 +155,7 @@ class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     # Devices remembered after two-factor codes, used for the final login
     _user_devices: list[dict[str, Any]] | None = None
+    _entry_data: dict[str, Any]
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -125,11 +210,9 @@ class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
                         entry_data["institution_id"] = inst_id
                         _LOGGER.debug("Stored institutionId %s", inst_id)
 
-                    return self.async_create_entry(
-                        title="Schulmanager Online",
-                        data=entry_data,
-                        options=DEFAULT_OPTIONS.copy(),
-                    )
+                    self._entry_data = entry_data
+                    self._async_start_calendars(students, {})
+                    return await self.async_step_calendars()
 
         except SchulmanagerTwoFactorRequiredError:
             return await self._async_start_two_factor(hub, user_input)
@@ -153,6 +236,17 @@ class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=USER_SCHEMA,
             errors={"base": "unknown"},
+        )
+
+    async def _async_finish_calendars(
+        self, source_calendars: dict[str, dict[str, str]]
+    ) -> ConfigFlowResult:
+        """Create the entry once every student was asked."""
+        options: dict[str, Any] = DEFAULT_OPTIONS.copy()
+        if source_calendars:
+            options[OPT_SOURCE_CALENDARS] = source_calendars
+        return self.async_create_entry(
+            title="Schulmanager Online", data=self._entry_data, options=options
         )
 
     async def async_step_reauth(
@@ -273,30 +367,58 @@ class SchulmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     @staticmethod
+    @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Return the options flow handler."""
-        return SchulmanagerOptionsFlowHandler(config_entry)
+        return SchulmanagerOptionsFlowHandler()
 
 
-class SchulmanagerOptionsFlowHandler(OptionsFlow):
+class SchulmanagerOptionsFlowHandler(SourceCalendarSteps, OptionsFlow):
     """Handle Schulmanager options."""
-
-    def __init__(self, config_entry: ConfigEntry) -> None:
-        """Initialize options flow state from the given entry."""
-        super().__init__()
-        # Store config entry data, not the entry itself
-        self._entry_data = config_entry.data
-        self._entry_options = config_entry.options
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Render and handle options for this integration."""
-        if user_input is not None:
-            # Optionen speichern
-            return self.async_create_entry(title="", data=user_input)
+        """Let the user choose between the general options and the calendars."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["general", "source_calendars"]
+        )
 
-        opts = self._entry_options
+    @callback
+    def _async_save(self, changes: dict[str, Any]) -> ConfigFlowResult:
+        """Store the changed options; each step only edits part of them."""
+        return self.async_create_entry(data={**self.config_entry.options, **changes})
+
+    async def async_step_source_calendars(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Start asking for the source calendars of the loaded students."""
+        runtime = getattr(self.config_entry, "runtime_data", None) or {}
+        client = runtime.get("client")
+        if client is None:
+            return self.async_abort(reason="not_loaded")
+        students = client.get_all_students()
+        if not students:
+            return self.async_abort(reason="no_students_loaded")
+        self._async_start_calendars(
+            students, self.config_entry.options.get(OPT_SOURCE_CALENDARS) or {}
+        )
+        return await self.async_step_calendars()
+
+    async def _async_finish_calendars(
+        self, source_calendars: dict[str, dict[str, str]]
+    ) -> ConfigFlowResult:
+        """Store the calendars of all students."""
+        return self._async_save({OPT_SOURCE_CALENDARS: source_calendars})
+
+    async def async_step_general(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Render and handle the general options."""
+        if user_input is not None:
+            return self._async_save(user_input)
+
+        opts = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Required(
@@ -386,4 +508,4 @@ class SchulmanagerOptionsFlowHandler(OptionsFlow):
                 ): cv.boolean,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="general", data_schema=schema)

@@ -60,12 +60,16 @@ from .const import (
     OPT_ENABLE_MESSAGES,
     OPT_ENABLE_SCHEDULE,
     OPT_ENABLE_SICK_NOTES,
+    OPT_RANGE_FUTURE_DAYS,
+    OPT_RANGE_PAST_DAYS,
+    OPT_SOURCE_CALENDARS,
     VERSION,
 )
 from .coordinator import SchulmanagerCoordinator
 from .privacy import get_logger
 from .repairs import TWO_FACTOR_ISSUE, async_create_two_factor_issue, school_label
 from .schedule_export import SCHEMA_VERSION, STATUS_OK, STATUS_STALE
+from .source_calendars import SourceCalendars
 from .todo import todo_status_store
 from .util import person_device_identifier, person_device_info
 
@@ -331,9 +335,12 @@ def platforms_for_options(options: Mapping[str, Any]) -> list[Platform]:
     }
     classbook = bool(options.get(OPT_ENABLE_CLASSBOOK, DEFAULT_ENABLE_CLASSBOOK))
     sick_notes = bool(options.get(OPT_ENABLE_SICK_NOTES, DEFAULT_ENABLE_SICK_NOTES))
+    # Own exams count in the exam countdown and appear in the exam calendars
+    sources = bool(options.get(OPT_SOURCE_CALENDARS))
     platforms = []
     if (
         classbook
+        or sources
         or enabled[OPT_ENABLE_SCHEDULE]
         or enabled[OPT_ENABLE_EXAMS]
         or enabled[OPT_ENABLE_GRADES]
@@ -348,6 +355,7 @@ def platforms_for_options(options: Mapping[str, Any]) -> list[Platform]:
     if (
         classbook
         or sick_notes
+        or sources
         or enabled[OPT_ENABLE_EXAMS]
         or enabled[OPT_ENABLE_SCHEDULE]
     ):
@@ -441,13 +449,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Unload must use the platforms loaded here: on an options reload,
     # entry.options already holds the new values.
     platforms = platforms_for_options(options)
+    source_calendars = SourceCalendars(
+        hass,
+        coordinator,
+        options.get(OPT_SOURCE_CALENDARS) or {},
+        past_days=int(options.get(OPT_RANGE_PAST_DAYS, 30)),
+        future_days=int(options.get(OPT_RANGE_FUTURE_DAYS, 180)),
+    )
     entry.runtime_data = {
         "client": client,
         "coordinator": coordinator,
         "platforms": platforms,
+        "source_calendars": source_calendars,
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, platforms)
+    entry.async_on_unload(source_calendars.async_start())
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 

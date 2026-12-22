@@ -8,7 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_PASSWORD, CONF_USERNAME
+from .const import CONF_PASSWORD, CONF_USERNAME, OPT_SOURCE_CALENDARS
 from .privacy import redact_data
 
 # unique_id is derived from the login name
@@ -20,6 +20,8 @@ REDACT_KEYS = {
     "authorization",
     "hash",
     "unique_id",
+    # Calendar entity ids usually contain the child's name
+    OPT_SOURCE_CALENDARS,
 }
 
 

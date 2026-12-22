@@ -89,6 +89,18 @@
         "data_description": {
           "code": "The current code, usually 6 digits."
         }
+      },
+      "calendars": {
+        "title": "Additional calendars for {student}",
+        "description": "Optional: events of these calendars are shown in addition to the school's in the calendars \"Schultermine\" and \"Arbeiten\" of {student}. Any calendar known to Home Assistant works, for example a local calendar. The integration only reads them. Leave the fields empty to skip; you can add calendars later under \"Configure\".",
+        "data": {
+          "school_events_calendar": "Own school events",
+          "exams_calendar": "Own exams"
+        },
+        "data_description": {
+          "school_events_calendar": "Shown in the calendar \"Schultermine\".",
+          "exams_calendar": "Every event counts as an exam: shown in the calendar \"Arbeiten\" and counted in the days until the next exam. A title like \"Math: Fractions\" is split into subject and topic."
+        }
       }
     },
     "error": {
@@ -115,7 +127,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "Schulmanager Options",
+        "title": "Schulmanager options",
+        "menu_options": {
+          "general": "General options",
+          "source_calendars": "Additional calendars"
+        }
+      },
+      "general": {
+        "title": "General options",
         "data": {
           "enable_homework": "Fetch homework",
           "enable_schedule": "Fetch schedule",
@@ -138,7 +157,23 @@
           "enable_classbook": "Calendar, counter and an event with logbook entry for new entries. The texts can be sensitive and are visible to every Home Assistant user.",
           "enable_sick_notes": "Sick today (on while a sick note covers today), a calendar and the recent sick notes as attributes. Health data, visible to every Home Assistant user. The period comes from \"Days in the past\"."
         }
+      },
+      "calendars": {
+        "title": "Additional calendars for {student}",
+        "description": "Events of these calendars are shown in addition to the school's in the calendars \"Schultermine\" and \"Arbeiten\" of {student}. Any calendar known to Home Assistant works, for example a local calendar. The integration only reads them; you create and change events in the selected calendar itself. Leave a field empty to use no calendar.",
+        "data": {
+          "school_events_calendar": "Own school events",
+          "exams_calendar": "Own exams"
+        },
+        "data_description": {
+          "school_events_calendar": "Shown in the calendar \"Schultermine\".",
+          "exams_calendar": "Every event counts as an exam: shown in the calendar \"Arbeiten\" and counted in the days until the next exam. A title like \"Math: Fractions\" is split into subject and topic."
+        }
       }
+    },
+    "abort": {
+      "not_loaded": "The integration is not loaded. Wait until it has started, then try again.",
+      "no_students_loaded": "This account has no students, so there are no calendars to add."
     }
   },
   "issues": {
